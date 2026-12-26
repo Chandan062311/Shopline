@@ -1,4 +1,4 @@
-import { candidatesFor, formatMoney } from "./catalog";
+import { candidatesFor, formatMoney, matchScore, tokenize } from "./catalog";
 import { getLang, resolveReplyLang } from "./language";
 import {
   askPrism,
@@ -188,26 +188,44 @@ function resolveExtractedItems(
     let candidates: Product[] = [];
     if (!product) {
       candidates = candidatesFor(raw, catalog);
-      if (candidates.length === 1) {
-        product = candidates[0];
-      } else if (candidates.length === 0) {
-        if (!unresolved && raw) {
-          unresolved = { pending: { kind: "unknown", raw }, raw };
+      // If we just asked "which one?", prefer the candidates we actually offered.
+      if (previousPending?.kind === "choose_product" && raw) {
+        const pendingIds = new Set(previousPending.candidateIds ?? []);
+        const pendingMatches = candidates.filter((c) => pendingIds.has(c.id));
+        if (pendingMatches.length > 0) candidates = pendingMatches;
+      }
+      // Prefer a clearly stronger match so an exact full name like
+      // "Amul Taaza Doodh 500ml" resolves over the weaker "1L" match.
+      if (candidates.length > 1) {
+        const top = matchScore(raw, candidates[0]);
+        const second = matchScore(raw, candidates[1]);
+        if (top >= 0.75 && top - second >= 0.12) {
+          product = candidates[0];
+          candidates = [];
         }
-        continue;
-      } else {
-        if (!unresolved) {
-          unresolved = {
-            pending: {
-              kind: "choose_product",
+      }
+      if (!product) {
+        if (candidates.length === 1) {
+          product = candidates[0];
+        } else if (candidates.length === 0) {
+          if (!unresolved && raw) {
+            unresolved = { pending: { kind: "unknown", raw }, raw };
+          }
+          continue;
+        } else {
+          if (!unresolved) {
+            unresolved = {
+              pending: {
+                kind: "choose_product",
+                raw,
+                candidateIds: candidates.map((c) => c.id),
+              },
+              candidates,
               raw,
-              candidateIds: candidates.map((c) => c.id),
-            },
-            candidates,
-            raw,
-          };
+            };
+          }
+          continue;
         }
-        continue;
       }
     }
 
@@ -386,13 +404,23 @@ interface ComposeContext {
   catalog?: { name: string; unit: string; price: number; stock: number }[];
 }
 
+function looksRomanHindi(text: string): boolean {
+  return /\b(?:aapko|aapke|aapki|aap|chahiye|ke liye|kaun|kaunsa|kaunsi|kripya|namaste|bhej|hai|hain|ka|ki|ke|kya|batao|milega|hoga|wala|wali)\b/i.test(
+    text
+  );
+}
+
 async function composeReply(ctx: ComposeContext, fallback: string): Promise<string> {
   const lang = getLang(ctx.lang);
+  const isEnglish = ctx.lang === "en-IN";
+  const scriptRule = isEnglish
+    ? "- Use ONLY English words in Latin script. Do not use any Hindi words or romanized Hindi (no Namaste, aapko, chahiye, ke liye). Product names may stay as printed in the catalog."
+    : "- Write in native script of that language. Product and brand names may stay as they are in the catalog.";
   const system = `You are Shopline, the friendly voice assistant of an Indian kirana store.
 Write the next short spoken reply to the customer in ${lang.promptName}.
 Rules:
 - 1 to 2 short sentences. Warm, clear and conversational, like a helpful shopkeeper.
-- Write in native script of that language. Product and brand names may stay as they are in the catalog.
+${scriptRule}
 - Include prices as ₹ when confirming an order.
 - Never invent items or prices. Use only the facts given.
 - Output ONLY the reply sentence(s). No quotes, no labels, no explanation.`;
@@ -403,18 +431,30 @@ Rules:
     catalog: ctx.catalog,
   });
 
-  try {
-    const text = await chatText({
-      system,
-      user,
-      maxTokens: 180,
-      temperature: 0.35,
-    });
-    const cleaned = text
+  const clean = (raw: string) =>
+    raw
       .trim()
       .replace(/^["']|["']$/g, "")
       .replace(/\s+/g, " ");
-    return cleaned || fallback;
+
+  try {
+    const first = clean(await chatText({ system, user, maxTokens: 180, temperature: 0.35 }));
+    if (!first) return fallback;
+    if (!isEnglish || !looksRomanHindi(first)) return first;
+
+    // On en-IN the model occasionally slips into romanized Hindi — retry once,
+    // and if that still fails, keep the English fallback rather than confusing
+    // an English-speaking customer.
+    const retry = clean(
+      await chatText({
+        system: `${system}\nCRITICAL: Rewrite the reply using ONLY English words (no Hindi, no Hinglish, no Namaste).`,
+        user,
+        maxTokens: 180,
+        temperature: 0.2,
+      })
+    );
+    if (retry && !looksRomanHindi(retry)) return retry;
+    return fallback;
   } catch (err) {
     if (err instanceof SarvamError) return fallback;
     return fallback;
@@ -543,6 +583,84 @@ function sanitizeDraft(draftIn: ChatDraft, catalog: Product[]): ChatDraft {
   return { ...draftIn, items, pending, awaitingConfirmation };
 }
 
+
+function parseQtyFromSegment(segment: string, product: Product): number {
+  const m = segment
+    .toLowerCase()
+    .match(/(\d+(?:\.\d+)?)\s*(kg|kilo|kilos|g|gm|gram|grams|ml|l|litre|litres|liter|liters|pack|packs|packet|packets|pcs|piece|pieces|dozen)?/);
+  if (!m) return 0;
+  let qty = Number(m[1]);
+  if (!Number.isFinite(qty)) return 0;
+  const unit = m[2] || "";
+  if (product.unit === "kg" && ["g", "gm", "gram", "grams"].includes(unit)) qty = qty / 1000;
+  else if (product.unit === "L" && unit === "ml") qty = qty / 1000;
+  return qty;
+}
+
+const ORDER_FILLER = new Set([
+  "pack",
+  "packs",
+  "packet",
+  "packets",
+  "kilo",
+  "kilos",
+  "liter",
+  "litre",
+  "liters",
+  "litres",
+  "wala",
+  "wali",
+  "the",
+  "and",
+]);
+
+function looksLikeOrderRequest(message: string, catalog: Product[]): boolean {
+  const text = message.trim();
+  const lower = text.toLowerCase();
+  if (!lower) return false;
+  if (lower.includes("?")) return false;
+  if (
+    /(price|rate|kitna|kitne|kitni|how much|how many|available|stock|hai kya|do you have|kya hai|batao|कीमत|भाव|उपलब्ध|स्टॉक|क्या)/i.test(
+      lower
+    )
+  ) {
+    return false;
+  }
+  const hasQty =
+    /\b\d+(?:\.\d+)?\s*(?:kg|kilo|kilos|g|gm|gram|grams|ml|l|litre|litres|liter|liters|pack|packs|packet|packets|pcs|piece|pieces|dozen)\b|\b(?:ek|do|teen|char|chaar|paanch|panch|1|2|3|4|5|6|7|8|9|10)\b/i.test(
+      lower
+    );
+  if (!hasQty) return false;
+  return catalog.some((p) => {
+    const tokens = [p.name, ...p.aliases]
+      .flatMap((word) => tokenize(word))
+      .filter((t) => t.length >= 3 && !ORDER_FILLER.has(t));
+    return tokens.some((t) => lower.includes(t));
+  });
+}
+
+function parseOrderItemsFallback(message: string, catalog: Product[]): ExtractedItem[] {
+  const segments = message
+    .split(/\s*(?:,|;|\+|\band\b|\baur\b|\bplus\b)\s*/i)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const items: ExtractedItem[] = [];
+  for (const seg of segments.length > 0 ? segments : [message]) {
+    const matches = candidatesFor(seg, catalog).slice(0, 3);
+    if (matches.length === 0) continue;
+    let productId = "";
+    if (matches.length === 1) {
+      productId = matches[0].id;
+    } else {
+      const top = matchScore(seg, matches[0]);
+      const second = matchScore(seg, matches[1]);
+      if (top >= 0.75 && top - second >= 0.12) productId = matches[0].id;
+    }
+    items.push({ raw: seg, productId, qty: parseQtyFromSegment(seg, matches[0]) });
+  }
+  return items;
+}
+
 export async function runOrderTurn(input: OrderTurnInput): Promise<TurnResult> {
   const catalog = input.catalog;
   const lang: LangCode = resolveReplyLang(input.detectedLang, input.customerLang);
@@ -567,9 +685,8 @@ export async function runOrderTurn(input: OrderTurnInput): Promise<TurnResult> {
       : Promise.resolve(undefined);
 
   // 1. Extract structured intent + full item list with Sarvam 105B.
-  const extraction = await chatJson<Extraction>({
-    system: EXTRACTION_SYSTEM,
-    user: JSON.stringify({
+  const buildExtractionUser = (extra?: Record<string, unknown>) =>
+    JSON.stringify({
       customer_language: getLang(lang).label,
       message: input.message,
       pending_question: describePending(previousPending, catalog),
@@ -589,12 +706,56 @@ export async function runOrderTurn(input: OrderTurnInput): Promise<TurnResult> {
         aliases: p.aliases.slice(0, 18),
       })),
       history: (input.history ?? []).slice(-6),
-    }),
-    schemaName: "order_turn",
-    schema: EXTRACTION_SCHEMA,
-    maxTokens: 900,
-    temperature: 0.1,
-  });
+      ...(extra ?? {}),
+    });
+  const extract = async (extra?: Record<string, unknown>) =>
+    chatJson<Extraction>({
+      system: EXTRACTION_SYSTEM,
+      user: buildExtractionUser(extra),
+      schemaName: "order_turn",
+      schema: EXTRACTION_SCHEMA,
+      maxTokens: 900,
+      temperature: 0.1,
+    });
+
+  let extraction = await extract();
+
+  // Safety net: a clear order message must never fall through as plain chat
+  // because the extractor returned an empty item list. Retry once, then parse
+  // deterministically from the real catalog.
+  const orderLike = looksLikeOrderRequest(input.message, catalog);
+  const messageCancelHint =
+    /(?:cancel(?!\s+mat)|nahi chahiye|nahin chahiye|rehne do|mat bhejo|chhodo|रद्द|ரத்து|^\s*(?:nahi+|nahin+|no+|नहीं|ना|இல்லை)\s*[.!]?\s*$)/i.test(
+      input.message
+    );
+  if (
+    orderLike &&
+    (extraction.items ?? []).length === 0 &&
+    !extraction.is_confirmation &&
+    !extraction.is_cancellation &&
+    extraction.intent !== "cancel" &&
+    !messageCancelHint &&
+    extraction.intent !== "question"
+  ) {
+    try {
+      const retried = await extract({
+        instruction:
+          'This message clearly requests one or more items. Return intent "order" (or "answer" if answering a pending question) and include EVERY requested item in items with its raw words and quantity.',
+      });
+      if ((retried.items ?? []).length > 0) {
+        extraction = retried;
+      }
+    } catch (err) {
+      console.warn("[order-brain] extraction retry failed", err);
+    }
+    if ((extraction.items ?? []).length === 0) {
+      const fallbackItems = parseOrderItemsFallback(input.message, catalog);
+      if (fallbackItems.length > 0) {
+        console.warn("[order-brain] deterministic item fallback used", fallbackItems);
+        extraction = { ...extraction, intent: "order", items: fallbackItems };
+      }
+    }
+  }
 
   const intent = extraction.intent ?? "order";
   const cancelHint =
@@ -841,7 +1002,15 @@ export async function runOrderTurn(input: OrderTurnInput): Promise<TurnResult> {
       : undefined;
 
   const fallbackReply =
-    action === "placed"
+    lang === "en-IN"
+      ? action === "placed"
+        ? `Your order is placed. Total ${formatMoney(itemsTotal)}. We will deliver it soon.`
+        : action === "confirm_order"
+        ? `Your order total is ${formatMoney(itemsTotal)}. Should I send it?`
+        : action === "cancelled"
+        ? "Okay, the order is cancelled."
+        : "Please tell me what you need."
+      : action === "placed"
       ? `Aapka order place ho gaya. Total ${formatMoney(itemsTotal)}. Jaldi deliver kar denge.`
       : action === "confirm_order"
       ? `Aapka order total ${formatMoney(itemsTotal)} hai. Bhej doon?`

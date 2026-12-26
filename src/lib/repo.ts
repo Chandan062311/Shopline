@@ -549,7 +549,18 @@ export async function resetStoreToDemo(storeId: string): Promise<void> {
   await q(`delete from khata where store_id = $1`, [storeId]);
   await q(`delete from orders where store_id = $1`, [storeId]);
   await q(`delete from products where store_id = $1`, [storeId]);
-  await q(`update stores set next_order_no = 1044, updated_at = now() where id = $1`, [storeId]);
+  await q(
+    `update stores
+     set next_order_no = 1044,
+         whatsapp_number = null,
+         whatsapp_phone_number_id = null,
+         whatsapp_notify_number = null,
+         whatsapp_access_token_enc = null,
+         whatsapp_app_secret_enc = null,
+         updated_at = now()
+     where id = $1`,
+    [storeId]
+  );
   await seedStoreContent(storeId, "demo");
 }
 
@@ -1140,6 +1151,32 @@ export async function resetConversation(conversationId: string): Promise<void> {
     `update conversations set draft = null, suggestions = '[]'::jsonb, updated_at = now() where id = $1`,
     [conversationId]
   );
+}
+
+/* ------------------------------------------------------------------ */
+/* WhatsApp inbound dedupe                                             */
+/* ------------------------------------------------------------------ */
+
+export async function claimWhatsAppInboundMessage(
+  storeId: string,
+  messageId: string,
+  fromPhone: string | null
+): Promise<boolean> {
+  if (!messageId) return true;
+  const rows = await q<{ message_id: string }>(
+    `insert into whatsapp_inbound_messages (message_id, store_id, from_phone)
+     values ($1,$2,$3)
+     on conflict (message_id) do nothing
+     returning message_id`,
+    [messageId, storeId, fromPhone]
+  );
+  // Occasional cleanup of old dedupe rows.
+  if (Math.random() < 0.02) {
+    await q(`delete from whatsapp_inbound_messages where created_at < now() - interval '14 days'`).catch(
+      () => undefined
+    );
+  }
+  return rows.length > 0;
 }
 
 /* ------------------------------------------------------------------ */

@@ -137,3 +137,12 @@ CREATE TABLE IF NOT EXISTS stock_movements (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS stock_movements_store_idx ON stock_movements(store_id, created_at DESC);
+
+-- WhatsApp inbound dedupe (Meta retries webhooks; wamid must be processed once)
+CREATE TABLE IF NOT EXISTS whatsapp_inbound_messages (
+  message_id text PRIMARY KEY,
+  store_id text NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+  from_phone text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS whatsapp_inbound_created_idx ON whatsapp_inbound_messages(created_at);

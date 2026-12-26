@@ -394,6 +394,23 @@ export async function clientWhatsAppSimulate(payload: {
   return parseJson(res);
 }
 
+export async function clientWhatsAppCheck(): Promise<{
+  ok: true;
+  result: {
+    ok: boolean;
+    phoneNumber?: string;
+    verifiedName?: string;
+    qualityRating?: string;
+    error?: string;
+    code?: number;
+    status?: number;
+  };
+  checks: Record<string, boolean | string | null>;
+}> {
+  const res = await fetch("/api/whatsapp/check", { method: "POST" });
+  return parseJson(res);
+}
+
 export async function clientVoiceAgentSimulate(payload: {
   message: string;
   phone?: string;

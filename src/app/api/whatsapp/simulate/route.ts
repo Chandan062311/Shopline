@@ -27,6 +27,7 @@ export async function POST(request: Request) {
       kind: "text",
       customerPhone: phone,
       customerName: name,
+      autoDetectLanguage: true,
     });
 
     return Response.json({

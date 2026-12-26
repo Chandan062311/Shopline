@@ -7,6 +7,7 @@ import {
   clientResetDemo,
   clientUpdateStore,
   clientVoiceAgentSimulate,
+  clientWhatsAppCheck,
   clientWhatsAppSimulate,
 } from "@/lib/client";
 import { LANGS } from "@/lib/language";
@@ -40,6 +41,16 @@ export function SettingsPanel() {
   const [waAccessToken, setWaAccessToken] = useState("");
   const [waAppSecret, setWaAppSecret] = useState("");
   const [savingWa, setSavingWa] = useState(false);
+  const [clearWaBusy, setClearWaBusy] = useState(false);
+  const [checkBusy, setCheckBusy] = useState(false);
+  const [checkResult, setCheckResult] = useState<{
+    ok: boolean;
+    phoneNumber?: string;
+    verifiedName?: string;
+    qualityRating?: string;
+    error?: string;
+    checks?: Record<string, boolean | string | null>;
+  } | null>(null);
 
   const [simInput, setSimInput] = useState("");
   const [simBusy, setSimBusy] = useState(false);
@@ -109,6 +120,52 @@ export function SettingsPanel() {
       setError(err instanceof Error ? err.message : "Could not save WhatsApp settings.");
     } finally {
       setSavingWa(false);
+    }
+  }
+
+  async function clearWhatsAppCredentials() {
+    if (
+      !window.confirm(
+        "Remove saved WhatsApp credentials and numbers from this shop? You will need to paste them again to reconnect."
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setClearWaBusy(true);
+    try {
+      await clientUpdateStore({
+        whatsappPhoneNumberId: null,
+        whatsappNotifyNumber: null,
+        whatsappAccessToken: null,
+        whatsappAppSecret: null,
+      });
+      setWaPhoneId("");
+      setWaNotify("");
+      setWaAccessToken("");
+      setWaAppSecret("");
+      setCheckResult(null);
+      await refresh();
+      setNotice("Saved WhatsApp credentials removed from this shop.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not remove WhatsApp credentials.");
+    } finally {
+      setClearWaBusy(false);
+    }
+  }
+
+  async function testWhatsAppConnection() {
+    setCheckBusy(true);
+    setCheckResult(null);
+    setError(null);
+    try {
+      const res = await clientWhatsAppCheck();
+      setCheckResult({ ...res.result, checks: res.checks });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not run the WhatsApp connection check.");
+    } finally {
+      setCheckBusy(false);
     }
   }
 
@@ -199,7 +256,7 @@ export function SettingsPanel() {
   }
 
   async function resetDemo() {
-    if (!window.confirm("Reset the demo store back to seed data? This clears live orders, khata and chats.")) return;
+    if (!window.confirm("Reset the demo store back to seed data? This clears live orders, khata, chats and saved WhatsApp credentials.")) return;
     try {
       await clientResetDemo();
       window.location.reload();
@@ -338,12 +395,22 @@ export function SettingsPanel() {
             )}
           </div>
         </div>
-        <p className="mt-2 text-[11px] leading-relaxed text-ink/45">
-          In Meta for Developers → your WhatsApp app → Configuration, add the webhook URL above, paste
-          the verify token, subscribe to <b>messages</b>, then paste your permanent access token,
-          phone number ID and (optional) app secret below. Credentials are encrypted and stored only
-          for this shop.
-        </p>
+        <div className="mt-2 space-y-1 rounded-xl border border-ink/10 bg-cream/50 p-2.5 text-[11px] leading-relaxed text-ink/55">
+          <p>
+            <b className="text-ink/70">1 · Meta app:</b> Add WhatsApp → copy the <b>Phone number ID</b>,
+            create a System User permanent token (<code className="font-semibold">whatsapp_business_messaging</code>)
+            and copy the App secret.
+          </p>
+          <p>
+            <b className="text-ink/70">2 · Webhook:</b> In Meta → Configuration → Webhook, paste the URL +
+            verify token above, subscribe to <b>messages</b>. Using Meta&apos;s free test number? Add your
+            own WhatsApp number as a test recipient first.
+          </p>
+          <p>
+            <b className="text-ink/70">3 · Connect:</b> Paste the values below → Save → Test connection.
+            Credentials are encrypted and stored only for this shop.
+          </p>
+        </div>
 
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="block">
@@ -399,14 +466,81 @@ export function SettingsPanel() {
             />
           </label>
         </div>
-        <button
-          type="button"
-          onClick={() => void saveWhatsApp()}
-          disabled={savingWa}
-          className="mt-3 inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-ink px-4 py-1.5 text-[12px] font-extrabold text-paper transition-colors hover:bg-forest disabled:opacity-45"
-        >
-          {savingWa ? "Saving…" : "Save WhatsApp settings"} <Icon name="arrow" size={13} />
-        </button>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void saveWhatsApp()}
+            disabled={savingWa}
+            className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-ink px-4 py-1.5 text-[12px] font-extrabold text-paper transition-colors hover:bg-forest disabled:opacity-45"
+          >
+            {savingWa ? "Saving…" : "Save WhatsApp settings"} <Icon name="arrow" size={13} />
+          </button>
+          <button
+            type="button"
+            onClick={() => void testWhatsAppConnection()}
+            disabled={checkBusy}
+            className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-mustard px-4 py-1.5 text-[12px] font-extrabold text-ink disabled:opacity-45"
+          >
+            {checkBusy ? "Testing…" : "Test connection"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void clearWhatsAppCredentials()}
+            disabled={clearWaBusy}
+            className="rounded-full border border-ink/20 bg-white px-4 py-1.5 text-[12px] font-bold text-clay hover:border-clay/50 disabled:opacity-45"
+          >
+            {clearWaBusy ? "Removing…" : "Remove credentials"}
+          </button>
+          <span className="text-[11px] font-semibold text-ink/45">
+            Save first, then test against Meta.
+          </span>
+        </div>
+        {checkResult && (
+          <div
+            className={[
+              "mt-2 rounded-xl border px-3 py-2.5 text-[11.5px] leading-relaxed",
+              checkResult.ok
+                ? "border-forest/25 bg-[#EEF5EF] text-forest"
+                : "border-clay/30 bg-[#FBEADF] text-clay",
+            ].join(" ")}
+          >
+            {checkResult.ok ? (
+              <b>
+                Connected to {checkResult.verifiedName || "WhatsApp Business"}
+                {checkResult.phoneNumber ? ` · ${checkResult.phoneNumber}` : ""}
+              </b>
+            ) : (
+              <b>{checkResult.error || "WhatsApp connection failed."}</b>
+            )}
+            {checkResult.checks && (
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {[
+                  ["Verify token", Boolean(checkResult.checks.verifyToken)],
+                  ["Phone number ID", Boolean(checkResult.checks.phoneNumberId)],
+                  ["Access token", Boolean(checkResult.checks.accessToken)],
+                  ["App secret", Boolean(checkResult.checks.appSecret)],
+                  ["Owner alert number", Boolean(checkResult.checks.ownerNotify)],
+                ].map(([label, ok]) => (
+                  <span
+                    key={String(label)}
+                    className={[
+                      "rounded-full border px-2 py-0.5 text-[10px] font-bold",
+                      ok ? "border-forest/25 bg-white text-forest" : "border-ink/15 bg-white text-ink/45",
+                    ].join(" ")}
+                  >
+                    {ok ? "✓" : "–"} {label}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        <p className="mt-2 text-[10.5px] leading-relaxed text-ink/45">
+          Meta only allows free-form owner alerts inside the 24-hour window. For alerts any time,
+          create an approved utility template with 4 variables (order code, customer, total, items)
+          and set <code className="font-semibold">WHATSAPP_ORDER_ALERT_TEMPLATE</code> +{" "}
+          <code className="font-semibold">WHATSAPP_ORDER_ALERT_TEMPLATE_LANG</code> in Vercel.
+        </p>
 
         {/* WhatsApp simulator */}
         <div className="mt-4 rounded-2xl border-2 border-dashed border-ink/15 bg-cream/50 p-3.5">

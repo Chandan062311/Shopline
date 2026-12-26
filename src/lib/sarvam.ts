@@ -707,6 +707,28 @@ Do not add explanation or markdown. If the price is not visible, use null.`;
 }
 
 /* ------------------------------------------------------------------ */
+/* Text Language Identification (/text-lid)                            */
+/* ------------------------------------------------------------------ */
+
+export async function identifyLanguage(
+  text: string
+): Promise<{ languageCode: LangCode | null; scriptCode: string | null }> {
+  const res = await sarvamFetch("/text-lid", {
+    method: "POST",
+    headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ input: text.slice(0, 1000) }),
+  });
+  const data = (await res.json()) as {
+    language_code?: string | null;
+    script_code?: string | null;
+  };
+  return {
+    languageCode: isSupportedLang(data.language_code) ? data.language_code : null,
+    scriptCode: data.script_code || null,
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
