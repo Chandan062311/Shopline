@@ -1,8 +1,7 @@
-import { getAuth, unauthorized } from "@/lib/auth";
-import { processIncomingMessage } from "@/lib/chat-service";
-import { checkRateLimit, getOrCreateConversation } from "@/lib/repo";
+import { clientIp, getAuth, unauthorized } from "@/lib/auth";
+import { runConversationTurnBlock } from "@/lib/blocks";
+import { checkRateLimit } from "@/lib/repo";
 import { errorResponse, SarvamError } from "@/lib/sarvam";
-import { clientIp } from "@/lib/auth";
 
 export const maxDuration = 60;
 
@@ -20,13 +19,12 @@ export async function POST(request: Request) {
 
     const phone = (body.phone || "919000000001").replace(/[^\d]/g, "");
     const name = (body.name || "Call Customer").trim();
-    const conversation = await getOrCreateConversation(auth.store.id, "call", `sim:${phone}`);
-    const result = await processIncomingMessage({
+    const result = await runConversationTurnBlock({
       store: auth.store,
-      conversation,
+      channel: "call",
+      localKey: `sim:${phone}`,
       message,
       kind: "text",
-      channel: "call",
       customerPhone: phone,
       customerName: name,
     });
@@ -38,7 +36,7 @@ export async function POST(request: Request) {
       action: result.turn.action,
       suggestions: result.turn.suggestions,
       order: result.order,
-      conversationId: conversation.id,
+      conversationId: result.conversationId,
     });
   } catch (err) {
     return errorResponse(err);

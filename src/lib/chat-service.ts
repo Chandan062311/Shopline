@@ -73,6 +73,52 @@ export async function processIncomingMessage(
 ): Promise<ProcessIncomingResult> {
   const { store, conversation } = input;
   const allProducts = await listProducts(store.id);
+
+  // Empty catalog: don't send nonsense item suggestions or let the LLM loop.
+  if (allProducts.length === 0) {
+    const customerLang: LangCode = isSupportedLang(input.detectedLang)
+      ? input.detectedLang
+      : conversation.customerLang;
+    const reply =
+      input.channel === "web"
+        ? "This shop hasn't added any products yet. Add products from the Stock tab first, then try again."
+        : "Sorry, this shop is not accepting orders right now. Please contact the shopkeeper directly.";
+    const turn: TurnResult = {
+      action: "clarify",
+      reply,
+      replyLang: customerLang,
+      draft: null,
+      suggestions: [],
+      prism: { available: false },
+    };
+    const customerMessage = await appendConversationMessage(conversation.id, {
+      role: "customer",
+      kind: input.kind || "text",
+      text: input.message,
+      lang: customerLang,
+    });
+    const shopMessage = await appendConversationMessage(conversation.id, {
+      role: "shop",
+      kind: "voice",
+      text: reply,
+      lang: customerLang,
+      prism: turn.prism,
+    });
+    await updateConversation(conversation.id, {
+      draft: null,
+      suggestions: [],
+      customerName: input.customerName || conversation.customerName,
+      customerLang,
+    });
+    return {
+      turn,
+      customerMessage,
+      shopMessage,
+      conversationId: conversation.id,
+      customerLang,
+    };
+  }
+
   const catalog = await selectPromptCatalog(store, allProducts, input.message);
   const history = await getRecentHistory(conversation.id, 8);
   const lastShopMessage = [...history].reverse().find((h) => h.from === "shop")?.text;

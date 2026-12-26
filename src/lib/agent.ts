@@ -3,15 +3,10 @@ import { askStore, composeKhataReminder, draftRestockOrder } from "./assistant";
 import { formatMoney, khataBalances, todayStart } from "./catalog";
 import { getLang } from "./language";
 import { getStoreSnapshot } from "./repo";
-import { chatJson } from "./sarvam";
+import { chatJson, SarvamError } from "./sarvam";
 import type { LangCode, Order, OrderStatus, Product, StoreState } from "./types";
 
-export type AgentTask =
-  | "daily_brief"
-  | "khata_followup"
-  | "restock_plan"
-  | "order_triage"
-  | "custom";
+export type AgentTask = string;
 
 export interface AgentStep {
   label: string;
@@ -555,27 +550,75 @@ async function runCustom(store: AuthStore, prompt: string): Promise<AgentRunResu
   };
 }
 
+export interface AgentTaskBlock {
+  id: string;
+  label: string;
+  description: string;
+  requiresPrompt?: boolean;
+  run: (store: AuthStore, prompt?: string) => Promise<AgentRunResult>;
+}
+
+/**
+ * Plug-and-play agent registry.
+ * Add a new agent block here and it is immediately available through /api/agents/run
+ * (and listed by GET /api/agents/run). Task blocks receive the live store context through
+ * getStoreSnapshot so data access stays consistent.
+ */
+export const AGENT_TASK_BLOCKS: AgentTaskBlock[] = [
+  {
+    id: "daily_brief",
+    label: "Daily shop brief",
+    description: "Reads today's orders, stock, expiry and udhaar — tells you what needs attention first.",
+    run: (store) => runDailyBrief(store),
+  },
+  {
+    id: "order_triage",
+    label: "Order triage",
+    description: "Prioritises pending orders and prepares the next status step for each.",
+    run: (store) => runOrderTriage(store),
+  },
+  {
+    id: "khata_followup",
+    label: "Khata recovery",
+    description: "Finds pending udhaar and drafts polite reminders in your shop language.",
+    run: (store) => runKhataFollowup(store),
+  },
+  {
+    id: "restock_plan",
+    label: "Restock planner",
+    description: "Turns low-stock items into a supplier order draft, translated for the supplier.",
+    run: (store) => runRestockPlan(store),
+  },
+  {
+    id: "custom",
+    label: "Custom task",
+    description: "Answer any free-form question from live shop data.",
+    requiresPrompt: true,
+    run: (store, prompt) => runCustom(store, (prompt || "").trim().slice(0, 800)),
+  },
+];
+
+export function listAgentTaskBlocks() {
+  return AGENT_TASK_BLOCKS.map(({ id, label, description, requiresPrompt }) => ({
+    id,
+    label,
+    description,
+    requiresPrompt: Boolean(requiresPrompt),
+  }));
+}
+
 export async function runShopAgent({
   store,
   task,
   prompt,
 }: {
   store: AuthStore;
-  task: AgentTask;
+  task: string;
   prompt?: string;
 }): Promise<AgentRunResult> {
-  switch (task) {
-    case "khata_followup":
-      return runKhataFollowup(store);
-    case "restock_plan":
-      return runRestockPlan(store);
-    case "order_triage":
-      return runOrderTriage(store);
-    case "custom":
-      if (!prompt || !prompt.trim()) throw new Error("Missing prompt.");
-      return runCustom(store, prompt.trim().slice(0, 800));
-    case "daily_brief":
-    default:
-      return runDailyBrief(store);
+  const block = AGENT_TASK_BLOCKS.find((b) => b.id === task) ?? AGENT_TASK_BLOCKS[0];
+  if (block.requiresPrompt && !prompt?.trim()) {
+    throw new SarvamError("Please type a task for the agent.", 400, "missing_prompt");
   }
+  return block.run(store, prompt);
 }

@@ -1,6 +1,6 @@
 import { clientIp, getAuth, unauthorized } from "@/lib/auth";
-import { processIncomingMessage } from "@/lib/chat-service";
-import { checkRateLimit, getOrCreateConversation } from "@/lib/repo";
+import { runConversationTurnBlock } from "@/lib/blocks";
+import { checkRateLimit } from "@/lib/repo";
 import { errorResponse, SarvamError } from "@/lib/sarvam";
 
 export const maxDuration = 60;
@@ -19,16 +19,16 @@ export async function POST(request: Request) {
 
     const phone = (body.phone || "919999900001").replace(/[^\d]/g, "");
     const name = (body.name || "WhatsApp Customer").trim();
-    const conversation = await getOrCreateConversation(auth.store.id, "whatsapp", `sim:${phone}`);
-    const result = await processIncomingMessage({
+    const result = await runConversationTurnBlock({
       store: auth.store,
-      conversation,
+      channel: "whatsapp",
+      localKey: `sim:${phone}`,
       message,
       kind: "text",
-      channel: "whatsapp",
       customerPhone: phone,
       customerName: name,
     });
+
     return Response.json({
       ok: true,
       simulated: true,
@@ -37,7 +37,7 @@ export async function POST(request: Request) {
       action: result.turn.action,
       suggestions: result.turn.suggestions,
       order: result.order,
-      conversationId: conversation.id,
+      conversationId: result.conversationId,
     });
   } catch (err) {
     return errorResponse(err);

@@ -560,7 +560,11 @@ export function StoreConsole() {
             </Link>
           </div>
           <div className="min-h-0 flex-1">
-            <CustomerChat storeSlug={state.store.slug} />
+            <CustomerChat
+              storeSlug={state.store.slug}
+              productCount={state.products.length}
+              testWindow
+            />
           </div>
         </aside>
       </div>
@@ -591,7 +595,11 @@ export function StoreConsole() {
               </button>
             </div>
             <div className="min-h-0 flex-1">
-              <CustomerChat storeSlug={state.store.slug} />
+              <CustomerChat
+                storeSlug={state.store.slug}
+                productCount={state.products.length}
+                testWindow
+              />
             </div>
           </div>
         </div>

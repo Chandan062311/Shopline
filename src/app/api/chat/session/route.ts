@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import {
+  countProducts,
   ensureDemoStore,
   getConversationMessages,
   getConversationOrders,
@@ -21,9 +22,10 @@ export async function GET(request: Request) {
 
     const { id: visitorId, isNew } = await resolveVisitor();
     const conversation = await getOrCreateConversation(store.id, "web", visitorId);
-    const [messages, orders] = await Promise.all([
+    const [messages, orders, productCount] = await Promise.all([
       getConversationMessages(conversation.id, 120),
       getConversationOrders(store.id, conversation.id),
+      countProducts(store.id),
     ]);
 
     const response = NextResponse.json({
@@ -37,6 +39,7 @@ export async function GET(request: Request) {
       },
       messages,
       orders,
+      productCount,
       draft: conversation.draft,
       suggestions: conversation.suggestions,
       customerName: conversation.customerName,

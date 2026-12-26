@@ -1,10 +1,7 @@
 import { getAuth, unauthorized } from "@/lib/auth";
-import { tokenize } from "@/lib/catalog";
-import { insertProduct, listProducts } from "@/lib/repo";
-import { SarvamError, errorResponse } from "@/lib/sarvam";
-import type { Unit } from "@/lib/types";
-
-const UNITS: Unit[] = ["kg", "g", "L", "ml", "pcs", "pack", "dozen"];
+import { createProductBlock } from "@/lib/blocks";
+import { listProducts } from "@/lib/repo";
+import { errorResponse } from "@/lib/sarvam";
 
 export async function GET() {
   try {
@@ -20,36 +17,17 @@ export async function POST(request: Request) {
   try {
     const auth = await getAuth();
     if (!auth) return unauthorized();
-    const body = (await request.json()) as {
-      name?: string;
-      aliases?: string[];
-      unit?: string;
-      price?: number;
-      stock?: number;
-      lowStockAt?: number;
-      category?: string;
-      expiry?: string;
-      barcode?: string;
-    };
-    const name = (body.name ?? "").trim().slice(0, 120);
-    if (!name) throw new SarvamError("Product name is required.", 400, "missing_name");
-    const unit = (UNITS.includes(body.unit as Unit) ? body.unit : "pcs") as Unit;
-    const price = Number(body.price) || 0;
-    const stock = Number(body.stock) || 0;
-    if (price < 0 || stock < 0) throw new SarvamError("Invalid price or stock.", 400, "invalid_numbers");
-    const aliases = Array.isArray(body.aliases)
-      ? body.aliases.map((a) => String(a).trim()).filter(Boolean)
-      : [...new Set(tokenize(name))];
-    const product = await insertProduct(auth.store.id, {
-      name,
-      aliases,
-      unit,
-      price,
-      stock,
-      lowStockAt: Math.max(0, Number(body.lowStockAt) || 1),
-      category: (body.category ?? "General").trim().slice(0, 60) || "General",
-      expiry: /^\d{4}-\d{2}-\d{2}$/.test(body.expiry || "") ? body.expiry : undefined,
-      barcode: (body.barcode ?? "").trim().slice(0, 80) || undefined,
+    const body = (await request.json()) as Record<string, unknown>;
+    const product = await createProductBlock(auth.store.id, {
+      name: typeof body.name === "string" ? body.name : undefined,
+      aliases: Array.isArray(body.aliases) ? (body.aliases as string[]) : undefined,
+      unit: typeof body.unit === "string" ? body.unit : undefined,
+      price: Number(body.price) || 0,
+      stock: Number(body.stock) || 0,
+      lowStockAt: typeof body.lowStockAt === "number" ? body.lowStockAt : undefined,
+      category: typeof body.category === "string" ? body.category : undefined,
+      expiry: typeof body.expiry === "string" ? body.expiry : undefined,
+      barcode: typeof body.barcode === "string" ? body.barcode : undefined,
     });
     return Response.json({ ok: true, product });
   } catch (err) {

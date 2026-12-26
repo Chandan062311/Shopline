@@ -1,13 +1,12 @@
 import crypto from "node:crypto";
-import { processIncomingMessage } from "@/lib/chat-service";
-import { formatMoney } from "@/lib/catalog";
+import { formatOrderAlertBlock, runConversationTurnBlock } from "@/lib/blocks";
 import { getAuthStoreByPhoneNumberIdSafe } from "@/lib/store-lookup";
 import {
   downloadWhatsAppMedia,
   sendWhatsAppAudio,
   sendWhatsAppText,
 } from "@/lib/whatsapp";
-import { getOrCreateConversation, getStoreWhatsAppSecrets } from "@/lib/repo";
+import { getStoreWhatsAppSecrets } from "@/lib/repo";
 import { speechToText, textToSpeech } from "@/lib/sarvam";
 import type { AuthStore } from "@/lib/auth";
 
@@ -174,14 +173,13 @@ export async function POST(request: Request) {
 
             if (!messageText) continue;
 
-            const conversation = await getOrCreateConversation(store.id, "whatsapp", from);
-            const result = await processIncomingMessage({
+            const result = await runConversationTurnBlock({
               store,
-              conversation,
+              channel: "whatsapp",
+              localKey: from,
               message: messageText,
               detectedLang,
               kind,
-              channel: "whatsapp",
               customerPhone: from,
               customerName,
             });
@@ -211,10 +209,7 @@ export async function POST(request: Request) {
             }
 
             if (result.order) {
-              const lines = result.order.items
-                .map((i) => `• ${i.name} ×${i.qty} — ${formatMoney(i.total)}`)
-                .join("\n");
-              const summary = `🔔 New WhatsApp order ${result.order.code}\n${result.order.customerName} · ${formatMoney(result.order.total)}\n${lines}${result.order.shopNote ? `\n\nShop note: ${result.order.shopNote}` : ""}`;
+              const summary = formatOrderAlertBlock(result.order);
               await notifyShop(store, phoneNumberId, secrets, summary);
             }
           } catch (err) {

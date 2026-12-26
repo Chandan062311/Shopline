@@ -320,6 +320,7 @@ export interface ChatSessionResponse {
   store: { id: string; slug: string; name: string; ownerLang: LangCode };
   messages: ChatMessage[];
   orders: Order[];
+  productCount?: number;
   draft: unknown;
   suggestions: string[];
   customerName: string;

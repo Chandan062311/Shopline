@@ -499,15 +499,60 @@ function pendingAnswered(pending: DraftPending, resolved: DraftItem[]): boolean 
   if (pending.kind === "qty" || pending.kind === "stock") {
     return resolved.some((i) => i.productId === pending.productId);
   }
-  // "unknown" and "confirm" are handled elsewhere.
+  if (pending.kind === "unknown") {
+    // Any valid new item means the customer moved on from the unavailable item.
+    return resolved.length > 0;
+  }
   return true;
+}
+
+function sanitizeDraft(draftIn: ChatDraft, catalog: Product[]): ChatDraft {
+  const byId = new Map(catalog.map((p) => [p.id, p]));
+  const items = draftIn.items
+    .filter((i) => byId.has(i.productId))
+    .map((i) => {
+      const p = byId.get(i.productId)!;
+      return {
+        ...i,
+        name: p.name,
+        unit: p.unit,
+        unitPrice: p.price,
+        total: Math.round(p.price * i.qty * 100) / 100,
+      };
+    });
+  let pending: DraftPending | null = draftIn.pending ?? null;
+  if (pending) {
+    if (
+      (pending.kind === "qty" || pending.kind === "stock") &&
+      pending.productId &&
+      !byId.has(pending.productId)
+    ) {
+      pending = null;
+    }
+    if (pending?.kind === "choose_product") {
+      const validCandidates = (pending.candidateIds ?? []).filter((id) => byId.has(id));
+      pending =
+        validCandidates.length > 0
+          ? { ...pending, candidateIds: validCandidates }
+          : null;
+    }
+  }
+  const awaitingConfirmation = draftIn.awaitingConfirmation && items.length > 0;
+  if (awaitingConfirmation && pending?.kind === "confirm") pending = { kind: "confirm" };
+  if (!awaitingConfirmation && pending?.kind === "confirm") pending = null;
+  return { ...draftIn, items, pending, awaitingConfirmation };
 }
 
 export async function runOrderTurn(input: OrderTurnInput): Promise<TurnResult> {
   const catalog = input.catalog;
   const lang: LangCode = resolveReplyLang(input.detectedLang, input.customerLang);
   const ownerLang: LangCode = input.ownerLang ?? "hi-IN";
-  const draftIn: ChatDraft = input.draft ? { ...input.draft } : emptyDraft();
+  const rawDraft: ChatDraft = input.draft ? { ...input.draft } : emptyDraft();
+  const catalogIdSet = new Set(catalog.map((p) => p.id));
+  const droppedItems = rawDraft.items
+    .filter((i) => !catalogIdSet.has(i.productId))
+    .map((i) => i.name);
+  const draftIn: ChatDraft = sanitizeDraft(rawDraft, catalog);
   const previousPending: DraftPending | null = draftIn.pending ?? null;
   const lastShop =
     input.lastShopMessage ??
@@ -553,7 +598,7 @@ export async function runOrderTurn(input: OrderTurnInput): Promise<TurnResult> {
 
   const intent = extraction.intent ?? "order";
   const cancelHint =
-    /(?:cancel(?!\s+mat)|nahi chahiye|nahin chahiye|rehne do|mat bhejo|chhodo|रद्द|ரத்து)/i.test(
+    /(?:cancel(?!\s+mat)|nahi chahiye|nahin chahiye|rehne do|mat bhejo|chhodo|रद्द|ரத்து|^\s*(?:nahi+|nahin+|no+|नहीं|ना|இல்லை)\s*[.!]?\s*$)/i.test(
       input.message
     );
   const isCancel = extraction.is_cancellation === true || intent === "cancel" || cancelHint;
@@ -581,7 +626,7 @@ export async function runOrderTurn(input: OrderTurnInput): Promise<TurnResult> {
       catalog,
       previousPending
     );
-  } else if (previousPending && !isConfirm) {
+  } else if (previousPending && !isConfirm && intent !== "question") {
     // The customer is most likely answering a pending question: merge the resolved
     // answer into the existing draft instead of replacing the whole order.
     const fresh = resolveExtractedItems(extractedItems, catalog, previousPending);
@@ -589,7 +634,11 @@ export async function runOrderTurn(input: OrderTurnInput): Promise<TurnResult> {
     for (const item of fresh.items) merged.set(item.productId, item);
 
     let unresolved = fresh.unresolved;
-    if (!unresolved && !pendingAnswered(previousPending, fresh.items)) {
+    if (
+      !unresolved &&
+      fresh.items.length === 0 &&
+      !pendingAnswered(previousPending, fresh.items)
+    ) {
       unresolved = pendingToUnresolved(previousPending, catalog);
     }
     outcome = { items: [...merged.values()], unresolved };
@@ -674,9 +723,20 @@ export async function runOrderTurn(input: OrderTurnInput): Promise<TurnResult> {
       suggestions = u.product.stock > 0 ? ["Itna hi bhej do", "Nahi"] : ["Nahi"];
     } else {
       situation = "Product is not in the catalog — say so politely and ask if they want something else";
-      details = { raw: u.raw };
-      suggestions = ["Atta", "Doodh", "Maggi"];
+      const available = catalog.filter((p) => p.stock > 0).slice(0, 5).map((p) => p.name);
+      details = { raw: u.raw, available_products: available };
+      suggestions = available.slice(0, 3);
     }
+  } else if (intent === "question" && extractedItems.length === 0 && !isConfirm && !isCancel) {
+    action = "chat";
+    awaitingConfirmation = !!draftIn.awaitingConfirmation && draftIn.items.length > 0;
+    nextPending = previousPending && previousPending.kind !== "unknown" ? previousPending : null;
+    situation = "Answer the customer's question briefly using the catalog";
+    details = { question: input.message };
+    suggestions =
+      draftIn.items.length > 0
+        ? ["Haan, bhej do", "Nahi"]
+        : catalog.filter((p) => p.stock > 0).slice(0, 3).map((p) => p.name);
   } else if (isConfirm && resolvedItems.length > 0) {
     const needsSecondConfirm =
       !draftIn.awaitingConfirmation ||
@@ -750,7 +810,17 @@ export async function runOrderTurn(input: OrderTurnInput): Promise<TurnResult> {
     awaitingConfirmation = !!draftIn.awaitingConfirmation && draftIn.items.length > 0;
     nextPending = draftIn.pending ?? null;
 
-    if (intent === "question") {
+    if (
+      droppedItems.length > 0 &&
+      draftIn.items.length === 0 &&
+      !draftIn.awaitingConfirmation
+    ) {
+      const available = catalog.filter((p) => p.stock > 0).slice(0, 5).map((p) => p.name);
+      situation =
+        "Some items in the customer's previous draft are no longer available — apologise briefly and ask them to send their order again";
+      details = { unavailable_items: droppedItems, available_products: available };
+      suggestions = available.slice(0, 3);
+    } else if (intent === "question") {
       situation = "Answer the customer's question briefly using the catalog";
       details = { question: input.message };
     } else if (draftIn.awaitingConfirmation && draftIn.items.length > 0) {
@@ -799,7 +869,7 @@ export async function runOrderTurn(input: OrderTurnInput): Promise<TurnResult> {
 
   if (action === "chat" && !draftIn.awaitingConfirmation && (intent === "question" || intent === "chat")) {
     draftOut!.items = draftIn.items;
-    draftOut!.pending = draftIn.pending ?? null;
+    draftOut!.pending = nextPending;
   }
 
   const localized = await localizeSuggestions(suggestions, lang);

@@ -42,10 +42,19 @@ function friendlyError(err: unknown): string {
   return "Something went wrong. Please try again.";
 }
 
-export function CustomerChat({ storeSlug }: { storeSlug: string }) {
+export function CustomerChat({
+  storeSlug,
+  productCount,
+  testWindow = false,
+}: {
+  storeSlug: string;
+  productCount?: number;
+  testWindow?: boolean;
+}) {
   const recorder = useRecorder();
 
   const [sessionReady, setSessionReady] = useState(false);
+  const [sessionProductCount, setSessionProductCount] = useState<number | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [shopName, setShopName] = useState("Shopline shop");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -67,6 +76,9 @@ export function CustomerChat({ storeSlug }: { storeSlug: string }) {
         setShopName(session.store.name);
         setMessages(session.messages);
         setOrders(session.orders);
+        setSessionProductCount(
+          typeof session.productCount === "number" ? session.productCount : null
+        );
         setSuggestions(session.suggestions ?? []);
         setCustomerLang(session.customerLang ?? "hi-IN");
         setSessionReady(true);
@@ -143,6 +155,7 @@ export function CustomerChat({ storeSlug }: { storeSlug: string }) {
   }
 
   async function processAudioBlob(blob: Blob, dataUrlHint?: string) {
+    if (catalogEmpty) return;
     try {
       setBusy("transcribing");
       setError(null);
@@ -177,7 +190,7 @@ export function CustomerChat({ storeSlug }: { storeSlug: string }) {
 
   async function sendText(raw: string) {
     const text = raw.trim();
-    if (!text || busy || recorder.recording) return;
+    if (!text || busy || recorder.recording || catalogEmpty) return;
     setError(null);
     setInput("");
     setSuggestions([]);
@@ -211,7 +224,7 @@ export function CustomerChat({ storeSlug }: { storeSlug: string }) {
   }
 
   async function onMicClick() {
-    if (busy) return;
+    if (busy || catalogEmpty) return;
     setError(null);
     if (recorder.recording) {
       const blob = await recorder.stopAndGet();
@@ -257,6 +270,8 @@ export function CustomerChat({ storeSlug }: { storeSlug: string }) {
   }
 
   const chatLang = customerLang;
+  const effectiveProductCount = productCount ?? sessionProductCount;
+  const catalogEmpty = storeSlug !== "demo" && effectiveProductCount === 0;
   const recTime = `${String(Math.floor(recorder.seconds / 60)).padStart(2, "0")}:${String(
     recorder.seconds % 60
   ).padStart(2, "0")}`;
@@ -318,20 +333,38 @@ export function CustomerChat({ storeSlug }: { storeSlug: string }) {
       >
         {messages.length === 0 && (
           <div className="px-2 pt-2 text-center">
-            <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl border-2 border-ink bg-mustard text-ink shadow-[3px_3px_0_var(--ink)]">
-              <Icon name="mic" size={22} />
-            </div>
-            <p className="mt-3 text-[15px] font-bold text-ink">
-              Namaste! Aap kya order karna chahenge?
-            </p>
-            <p className="mx-auto mt-1.5 max-w-[280px] text-[12.5px] leading-relaxed text-ink/60">
-              Record a voice note in Hindi, English, Hinglish or Tamil — or type below. Shopline
-              understands, asks questions, and places the order.
-            </p>
-            <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-white/70 px-2.5 py-1 text-[10.5px] font-semibold text-ink/55">
-              <span className="inline-block h-1.5 w-1.5 rounded-full bg-saffron" />
-              Saaras hears · 105B understands · Bulbul speaks
-            </div>
+            {catalogEmpty ? (
+              <>
+                <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl border-2 border-ink bg-mustard text-ink shadow-[3px_3px_0_var(--ink)]">
+                  <Icon name="box" size={22} />
+                </div>
+                <p className="mt-3 text-[15px] font-bold text-ink">
+                  {testWindow ? "No products added yet" : "This shop is still setting up"}
+                </p>
+                <p className="mx-auto mt-1.5 max-w-[290px] text-[12.5px] leading-relaxed text-ink/60">
+                  {testWindow
+                    ? "Add your real products in the Stock tab — manually, from a rate list, or by scanning a barcode/QR. This test window starts working right after."
+                    : "Ordering will open soon. Please contact the shop directly on WhatsApp or phone."}
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl border-2 border-ink bg-mustard text-ink shadow-[3px_3px_0_var(--ink)]">
+                  <Icon name="mic" size={22} />
+                </div>
+                <p className="mt-3 text-[15px] font-bold text-ink">
+                  Namaste! Aap kya order karna chahenge?
+                </p>
+                <p className="mx-auto mt-1.5 max-w-[280px] text-[12.5px] leading-relaxed text-ink/60">
+                  Record a voice note in Hindi, English, Hinglish or Tamil — or type below. Shopline
+                  understands, asks questions, and places the order.
+                </p>
+                <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-white/70 px-2.5 py-1 text-[10.5px] font-semibold text-ink/55">
+                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-saffron" />
+                  Saaras hears · 105B understands · Bulbul speaks
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -384,7 +417,7 @@ export function CustomerChat({ storeSlug }: { storeSlug: string }) {
       )}
 
       {/* Quick replies */}
-      {suggestions.length > 0 && !busy && !recorder.recording && (
+      {suggestions.length > 0 && !busy && !recorder.recording && !catalogEmpty && (
         <div className="shrink-0 px-3 pb-1">
           <div className="mb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-ink/40">
             Quick reply
@@ -457,14 +490,16 @@ export function CustomerChat({ storeSlug }: { storeSlug: string }) {
           <button
             type="button"
             onClick={onMicClick}
-            disabled={!!busy}
+            disabled={!!busy || catalogEmpty}
             aria-label={recorder.recording ? "Stop recording and send" : "Record a voice note"}
             className={[
               "grid h-11 w-11 shrink-0 place-items-center rounded-full border-2 border-ink transition-all",
               recorder.recording
                 ? "animate-pulse bg-clay text-paper"
                 : "bg-mustard text-ink hover:bg-[#f6cd67]",
-              busy ? "cursor-not-allowed opacity-50" : "active:translate-x-[1px] active:translate-y-[1px]",
+              busy || catalogEmpty
+                ? "cursor-not-allowed opacity-50"
+                : "active:translate-x-[1px] active:translate-y-[1px]",
             ].join(" ")}
             style={{ boxShadow: "2px 2px 0 0 var(--ink)" }}
           >
@@ -474,9 +509,13 @@ export function CustomerChat({ storeSlug }: { storeSlug: string }) {
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            disabled={!!busy || recorder.recording}
+            disabled={!!busy || recorder.recording || catalogEmpty}
             placeholder={
-              busy === "transcribing"
+              catalogEmpty
+                ? testWindow
+                  ? "Add products in Stock first…"
+                  : "Shop is setting up its catalog…"
+                : busy === "transcribing"
                 ? "Saaras sun raha hai…"
                 : recorder.recording
                 ? "Recording… tap stop to send"
@@ -490,7 +529,7 @@ export function CustomerChat({ storeSlug }: { storeSlug: string }) {
 
           <button
             type="submit"
-            disabled={!!busy || recorder.recording || !input.trim()}
+            disabled={!!busy || recorder.recording || catalogEmpty || !input.trim()}
             aria-label="Send message"
             className="grid h-11 w-11 shrink-0 place-items-center rounded-full border-2 border-ink bg-ink text-paper transition-all hover:bg-forest disabled:cursor-not-allowed disabled:opacity-35 active:translate-x-[1px] active:translate-y-[1px]"
             style={{ boxShadow: "2px 2px 0 0 var(--saffron)" }}
@@ -502,7 +541,9 @@ export function CustomerChat({ storeSlug }: { storeSlug: string }) {
           <span className="inline-flex items-center gap-1">
             <Icon name="prism" size={10} /> Sarvam Prism gates confirmations
           </span>
-          <span>{busy ? "Working…" : "Voice-first · 11 languages"}</span>
+          <span>
+            {catalogEmpty ? "Catalog empty" : busy ? "Working…" : "Voice-first · 11 languages"}
+          </span>
         </div>
       </form>
     </div>

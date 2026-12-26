@@ -1,13 +1,8 @@
 import { NextResponse } from "next/server";
 import { clientIp } from "@/lib/auth";
-import { processIncomingMessage } from "@/lib/chat-service";
+import { runConversationTurnBlock } from "@/lib/blocks";
 import { isSupportedLang } from "@/lib/language";
-import {
-  checkRateLimit,
-  ensureDemoStore,
-  getOrCreateConversation,
-  getStoreBySlug,
-} from "@/lib/repo";
+import { checkRateLimit, ensureDemoStore, getStoreBySlug } from "@/lib/repo";
 import { errorResponse, SarvamError } from "@/lib/sarvam";
 import { attachVisitorCookie, resolveVisitor } from "@/lib/visitor";
 
@@ -39,22 +34,21 @@ export async function POST(request: Request) {
     }
 
     const { id: visitorId, isNew } = await resolveVisitor();
-    const conversation = await getOrCreateConversation(store.id, "web", visitorId);
-    const effectiveConversation = isSupportedLang(body.customerLang)
-      ? { ...conversation, customerLang: body.customerLang }
-      : conversation;
-    const result = await processIncomingMessage({
+    const result = await runConversationTurnBlock({
       store,
-      conversation: effectiveConversation,
+      channel: "web",
+      localKey: visitorId,
       message,
       detectedLang: body.detectedLang,
       kind: body.kind === "voice" ? "voice" : "text",
-      channel: "web",
+      customerLang: isSupportedLang(body.customerLang) ? body.customerLang : undefined,
     });
 
+    const { conversation: _conversation, ...payload } = result;
+    void _conversation;
     const response = NextResponse.json({
       ok: true,
-      ...result,
+      ...payload,
       store: { id: store.id, slug: store.slug, name: store.name, ownerLang: store.ownerLang },
     });
     if (isNew) attachVisitorCookie(response, visitorId);

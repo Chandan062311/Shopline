@@ -647,6 +647,14 @@ export async function ensureDemoStore(): Promise<{ user: AuthUser; store: AuthSt
 /* Products                                                            */
 /* ------------------------------------------------------------------ */
 
+export async function countProducts(storeId: string): Promise<number> {
+  const row = await q1<{ count: number }>(
+    `select count(*)::int as count from products where store_id = $1`,
+    [storeId]
+  );
+  return Number(row?.count) || 0;
+}
+
 export async function listProducts(storeId: string): Promise<Product[]> {
   const rows = await q<ProductRow>(
     `select * from products where store_id = $1 order by created_at asc, name asc`,

@@ -1,5 +1,5 @@
-import { processIncomingMessage } from "@/lib/chat-service";
-import { checkRateLimit, getOrCreateConversation, getStoreByVoiceAgentToken } from "@/lib/repo";
+import { runConversationTurnBlock } from "@/lib/blocks";
+import { checkRateLimit, getStoreByVoiceAgentToken } from "@/lib/repo";
 import { errorResponse, SarvamError } from "@/lib/sarvam";
 
 export const maxDuration = 60;
@@ -40,13 +40,12 @@ export async function POST(request: Request) {
     const caller = callerRaw.replace(/[^\w+]/g, "").slice(0, 48) || "voice-call";
     const customerName = (body.name || body.customer_name || "Call Customer").trim().slice(0, 60);
 
-    const conversation = await getOrCreateConversation(store.id, "call", caller);
-    const result = await processIncomingMessage({
+    const result = await runConversationTurnBlock({
       store,
-      conversation,
+      channel: "call",
+      localKey: caller,
       message,
       kind: "text",
-      channel: "call",
       customerPhone: caller,
       customerName,
     });
