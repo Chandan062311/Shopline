@@ -117,6 +117,8 @@ export function StoreConsole() {
   }
 
   const start = todayStart();
+  const isDemo =
+    state.store.slug === "demo" || state.user.email === "demo@shopline.app";
   const todaysOrders = state.orders.filter((o) => o.createdAt >= start && o.status !== "cancelled");
   const revenueToday = Math.round(todaysOrders.reduce((s, o) => s + o.total, 0) * 100) / 100;
   const activeOrders = state.orders.filter(
@@ -311,14 +313,22 @@ export function StoreConsole() {
               </div>
             </div>
 
-            {state.store.slug === "demo" ? (
-              <button
-                type="button"
-                onClick={() => void resetDemo()}
-                className="flex w-full items-center justify-center gap-1.5 rounded-full border border-white/15 px-2 py-1.5 text-[10.5px] font-semibold text-paper/50 transition-colors hover:border-white/35 hover:text-paper/80"
-              >
-                <Icon name="refresh" size={11} /> Reset demo data
-              </button>
+            {isDemo ? (
+              <div className="space-y-2">
+                <Link
+                  href="/login?mode=signup"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-full border-2 border-ink bg-mustard px-2 py-1.5 text-[10.5px] font-extrabold text-ink transition-colors hover:bg-[#f6cd67]"
+                >
+                  Create your own shop <Icon name="arrow" size={11} />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => void resetDemo()}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-full border border-white/15 px-2 py-1.5 text-[10.5px] font-semibold text-paper/50 transition-colors hover:border-white/35 hover:text-paper/80"
+                >
+                  <Icon name="refresh" size={11} /> Reset demo data
+                </button>
+              </div>
             ) : (
               <div className="truncate px-1 text-center text-[10px] font-medium text-paper/40">
                 Signed in · {state.user.email}
@@ -338,9 +348,29 @@ export function StoreConsole() {
               <span className="text-[15px] font-extrabold tracking-tight">Shopline</span>
             </Link>
             <span className="rounded-full border border-white/20 px-2 py-0.5 text-[10px] font-semibold text-paper/65">
-              Dukaan console
+              {isDemo ? "Demo · dukaan console" : "Dukaan console"}
             </span>
           </div>
+
+          {isDemo && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-ink bg-[#FDF1CC] px-3.5 py-2.5 shadow-[3px_3px_0_0_var(--ink)]">
+              <div className="flex flex-wrap items-center gap-2 text-[12px] font-bold text-ink">
+                <span className="rounded-full border border-ink/20 bg-white px-2 py-0.5 text-[9.5px] font-extrabold uppercase tracking-wide text-clay">
+                  Demo mode
+                </span>
+                <span>
+                  You&apos;re exploring the shared demo store. Create your own shop to use Shopline
+                  for real.
+                </span>
+              </div>
+              <Link
+                href="/login?mode=signup"
+                className="inline-flex items-center gap-1 rounded-full border-2 border-ink bg-ink px-3 py-1.5 text-[11.5px] font-extrabold text-paper shadow-[2px_2px_0_0_var(--saffron)] transition-all hover:bg-forest active:translate-x-[1px] active:translate-y-[1px] active:shadow-none"
+              >
+                Create your shop <Icon name="arrow" size={12} />
+              </Link>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>

@@ -151,12 +151,20 @@ export default function Home() {
           </a>
         </nav>
 
-        <Link
-          href="/store"
-          className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-ink px-4 py-2 text-[12.5px] font-extrabold text-paper shadow-[3px_3px_0_0_var(--saffron)] transition-all hover:bg-forest active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
-        >
-          Open shop console <Icon name="arrow" size={14} />
-        </Link>
+        <div className="flex items-center gap-2 sm:gap-3">
+          <Link
+            href="/login?mode=signin"
+            className="hidden rounded-full px-3 py-2 text-[12.5px] font-extrabold text-ink/65 transition-colors hover:bg-white hover:text-ink sm:inline-flex"
+          >
+            Sign in
+          </Link>
+          <Link
+            href="/login?mode=signup"
+            className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-ink px-4 py-2 text-[12.5px] font-extrabold text-paper shadow-[3px_3px_0_0_var(--saffron)] transition-all hover:bg-forest active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
+          >
+            Start your shop <Icon name="arrow" size={14} />
+          </Link>
+        </div>
       </header>
 
       <main className="relative z-10">
@@ -188,18 +196,28 @@ export default function Home() {
 
             <div className="mt-7 flex flex-wrap items-center gap-3">
               <Link
-                href="/store"
+                href="/login?mode=signup"
                 className="inline-flex items-center gap-2 rounded-full border-2 border-ink bg-ink px-5 py-3 text-[14px] font-extrabold text-paper shadow-[4px_4px_0_0_var(--saffron)] transition-all hover:bg-forest active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
               >
-                Open the shop console <Icon name="arrow" size={16} />
+                Start your shop <Icon name="arrow" size={16} />
               </Link>
               <Link
-                href="/chat"
+                href="/demo"
                 className="inline-flex items-center gap-2 rounded-full border-2 border-ink bg-white px-5 py-3 text-[14px] font-extrabold text-ink shadow-[4px_4px_0_0_var(--ink)] transition-all hover:bg-mustard active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
               >
-                <Icon name="phone" size={16} /> Open customer line
+                <Icon name="play" size={15} /> Try live demo
               </Link>
             </div>
+            <p className="mt-3 text-[12px] font-semibold text-ink/50">
+              Already have a shop account?{" "}
+              <Link href="/login?mode=signin" className="text-clay underline decoration-dotted underline-offset-2 hover:text-ink">
+                Sign in
+              </Link>{" "}
+              · Or open the{" "}
+              <Link href="/chat" className="text-clay underline decoration-dotted underline-offset-2 hover:text-ink">
+                customer line
+              </Link>
+            </p>
 
             <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11.5px] font-bold text-ink/50">
               <span className="inline-flex items-center gap-1.5">
@@ -408,19 +426,26 @@ export default function Home() {
                 <span className="grid h-11 w-11 place-items-center rounded-2xl border-2 border-ink bg-mustard text-ink">
                   <Icon name="phone" size={20} />
                 </span>
-                <h3 className="mt-3 text-[17px] font-extrabold tracking-tight">Ready to try?</h3>
+                <h3 className="mt-3 text-[17px] font-extrabold tracking-tight">Ready to use it for your shop?</h3>
                 <p className="mt-2 text-[13px] leading-relaxed text-paper/70">
-                  Open the console and the customer line side by side. Send a sample voice note,
-                  answer the clarification, confirm — and watch the order land on the shopkeeper
-                  dashboard.
+                  Create your shop account to get your own customer line, live dashboard, khata and
+                  stock. Or explore the seeded demo store first.
                 </p>
               </div>
-              <Link
-                href="/store"
-                className="mt-4 inline-flex items-center justify-center gap-1.5 rounded-full border-2 border-ink bg-mustard px-4 py-2.5 text-[13px] font-extrabold text-ink transition-colors hover:bg-[#f6cd67]"
-              >
-                Open shop console <Icon name="arrow" size={15} />
-              </Link>
+              <div className="mt-4 flex flex-col gap-2">
+                <Link
+                  href="/login?mode=signup"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full border-2 border-ink bg-mustard px-4 py-2.5 text-[13px] font-extrabold text-ink transition-colors hover:bg-[#f6cd67]"
+                >
+                  Start your shop <Icon name="arrow" size={15} />
+                </Link>
+                <Link
+                  href="/demo"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/25 px-4 py-2 text-[12px] font-bold text-paper/80 transition-colors hover:bg-white/10 hover:text-paper"
+                >
+                  Try the demo store
+                </Link>
+              </div>
             </article>
           </div>
         </section>
@@ -437,23 +462,29 @@ export default function Home() {
                   Ek voice note, teen clicks, order placed.
                 </h2>
                 <p className="mt-3 max-w-lg text-[14px] leading-relaxed text-ink/65">
-                  Everything runs live against the Sarvam API — no mocked replies. Try it in the
-                  console, or open the customer line on your phone.
+                  Everything runs live against the Sarvam API — no mocked replies. Try the seeded
+                  demo console, or create your own shop account in under a minute.
                 </p>
                 <div className="mt-5 flex flex-wrap gap-2.5">
                   <Link
-                    href="/store"
+                    href="/demo"
                     className="inline-flex items-center gap-2 rounded-full border-2 border-ink bg-ink px-5 py-2.5 text-[13px] font-extrabold text-paper shadow-[3px_3px_0_0_var(--saffron)] transition-all hover:bg-forest active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
                   >
-                    Open shop console <Icon name="arrow" size={15} />
+                    Try the demo store <Icon name="arrow" size={15} />
                   </Link>
                   <Link
-                    href="/chat"
+                    href="/login?mode=signup"
                     className="inline-flex items-center gap-2 rounded-full border-2 border-ink bg-white px-5 py-2.5 text-[13px] font-extrabold text-ink shadow-[3px_3px_0_0_var(--ink)] transition-all hover:bg-cream active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
                   >
-                    Open customer line <Icon name="phone" size={15} />
+                    Start your shop <Icon name="shop" size={15} />
                   </Link>
                 </div>
+                <p className="mt-3 text-[12px] font-semibold text-ink/55">
+                  Want to see the customer&apos;s side?{" "}
+                  <Link href="/chat" className="text-clay underline decoration-dotted underline-offset-2 hover:text-ink">
+                    Open the customer line
+                  </Link>
+                </p>
               </div>
 
               <ol className="space-y-2.5">

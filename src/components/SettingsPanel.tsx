@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -122,7 +123,7 @@ export function SettingsPanel() {
 
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
-    router.push("/");
+    router.replace("/login?mode=signin");
     router.refresh();
   }
 
@@ -412,17 +413,30 @@ export function SettingsPanel() {
           <div>
             <h3 className="text-[14px] font-extrabold text-ink">Account</h3>
             <p className="text-[11.5px] text-ink/50">
-              Signed in as {state.user.email} · store slug <code className="font-semibold">{state.store.slug}</code>
+              {state.store.slug === "demo"
+                ? "You're using the shared demo store. Create your own shop to keep your own orders, khata and stock."
+                : `Signed in as ${state.user.email} · store slug `}
+              {state.store.slug !== "demo" && (
+                <code className="font-semibold">{state.store.slug}</code>
+              )}
             </p>
           </div>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
+          {state.store.slug === "demo" && (
+            <Link
+              href="/login?mode=signup"
+              className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-ink px-4 py-1.5 text-[12px] font-extrabold text-paper shadow-[2px_2px_0_0_var(--saffron)] transition-colors hover:bg-forest"
+            >
+              Create your own shop <Icon name="arrow" size={13} />
+            </Link>
+          )}
           <button
             type="button"
             onClick={() => void logout()}
             className="rounded-full border-2 border-ink bg-white px-4 py-1.5 text-[12px] font-extrabold text-ink hover:bg-cream"
           >
-            Sign out
+            {state.store.slug === "demo" ? "Sign out of demo" : "Sign out"}
           </button>
           {state.store.slug === "demo" && (
             <button

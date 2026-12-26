@@ -45,13 +45,14 @@ Built for the **Sarvam AI Year-End Hackathon** — Open Initiative track.
 
 | Link | What it is | First thing to try |
 |---|---|---|
-| [**Live app**](https://shopline-khaki.vercel.app) | Landing page + product tour | Open the console from the hero |
-| [**Shop console**](https://shopline-khaki.vercel.app/store) | Shopkeeper dashboard + customer phone panel | Click **Open live demo store**, then **🎙 आटा + दूध** in the customer line |
-| [**Customer line**](https://shopline-khaki.vercel.app/chat) | Standalone phone view of the customer chat | Send the sample voice notes or type an order |
+| [**Start your shop**](https://shopline-khaki.vercel.app/login?mode=signup) | Create a real shop account | Sign up with your store name — get your own console and customer link |
+| [**Live demo**](https://shopline-khaki.vercel.app/demo) | Seeded shop (`Sharma Kirana Store`) with sample orders and khata | Open directly, then click **🎙 आटा + दूध** in the customer line |
+| [**Shop console**](https://shopline-khaki.vercel.app/store) | Shopkeeper dashboard + customer phone panel | Sign in, or open the demo, then try the order flow |
+| [**Customer line**](https://shopline-khaki.vercel.app/chat) | Standalone phone view of the demo shop's customer chat | Send the sample voice notes or type an order |
 
-> Desktop shows the **shop console + live customer line side by side**. On smaller screens, the customer line opens from the **Customer line** button.
+> **New here for your own shop?** Click **Start your shop** on the landing page to create an account and get your own store console + shareable customer line link. The demo store is one click away via **Try live demo** — and a **Create your shop** button inside the demo switches you to your own account.
 >
-> You can create a store account (email + password) or use the one-click seeded demo store. Each store gets its own shareable customer line link, and orders, khata, stock and chats sync across devices.
+> Desktop shows the **shop console + live customer line side by side**. On smaller screens, the customer line opens from the **Customer line** button.
 >
 > No microphone? Every demo step has a **sample voice note** — or type in any language. **Settings → Reset demo data** restores the seeded demo store.
 
