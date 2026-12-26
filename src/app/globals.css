@@ -1,0 +1,128 @@
+@import "tailwindcss";
+
+:root {
+  --paper: #f7f2e7;
+  --cream: #fffcf5;
+  --ink: #15231b;
+  --forest: #123b2c;
+  --mint: #a8e4c4;
+  --saffron: #f0762b;
+  --mustard: #f3c550;
+  --clay: #b9472a;
+  --line: #e5dcc9;
+  --spark: #f3c550;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-cream: var(--cream);
+  --color-ink: var(--ink);
+  --color-forest: var(--forest);
+  --color-mint: var(--mint);
+  --color-saffron: var(--saffron);
+  --color-mustard: var(--mustard);
+  --color-clay: var(--clay);
+  --color-line: var(--line);
+  --color-spark: var(--spark);
+  --font-sans: var(--font-geist-sans), "Noto Sans Devanagari", "Nirmala UI",
+    "Kohinoor Devanagari", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", monospace;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--mustard);
+  color: var(--ink);
+}
+
+@keyframes wave {
+  0%,
+  100% {
+    transform: scaleY(0.55);
+  }
+  50% {
+    transform: scaleY(1.35);
+  }
+}
+
+@keyframes blink {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 0.95;
+  }
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes progressSlide {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 32px 0;
+  }
+}
+
+@keyframes floaty {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.typing-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: blink 1s ease-in-out infinite;
+}
+
+.progress-stripe {
+  background-image: repeating-linear-gradient(
+    45deg,
+    var(--saffron) 0 10px,
+    #f8b083 10px 20px
+  );
+  background-size: 32px 32px;
+  animation: progressSlide 0.9s linear infinite;
+}
+
+.order-card {
+  animation: fadeUp 0.35s ease-out both;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
