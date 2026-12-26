@@ -25,6 +25,11 @@
   <img src="docs/screenshots/console.jpg" alt="Shopline shop console and live customer line side by side" width="100%" />
 </p>
 
+<p align="center">
+  <a href="docs/media/shopline-video2.mp4"><img src="docs/media/shopline-video2-cover-chat.jpg" alt="Shopline 2.0 feature showcase teaser" width="72%" /></a><br/>
+  <em>▶ Teaser 2 — feature showcase (58s, vertical) · <a href="docs/media/shopline-video2.mp4">watch the video</a> · <a href="docs/media/shopline-video2-cover.jpg">intro cover</a></em>
+</p>
+
 ---
 
 ## The pitch
