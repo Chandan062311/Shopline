@@ -46,12 +46,14 @@ Built for the **Sarvam AI Year-End Hackathon** — Open Initiative track.
 | Link | What it is | First thing to try |
 |---|---|---|
 | [**Live app**](https://shopline-khaki.vercel.app) | Landing page + product tour | Open the console from the hero |
-| [**Shop console**](https://shopline-khaki.vercel.app/store) | Shopkeeper dashboard + customer phone panel | Click **🎙 आटा + दूध** in the customer line |
+| [**Shop console**](https://shopline-khaki.vercel.app/store) | Shopkeeper dashboard + customer phone panel | Click **Open live demo store**, then **🎙 आटा + दूध** in the customer line |
 | [**Customer line**](https://shopline-khaki.vercel.app/chat) | Standalone phone view of the customer chat | Send the sample voice notes or type an order |
 
-> Desktop shows the **shop console + live customer line side by side**. On smaller screens, the customer line opens from the **Customer line** button. Both pages share the same demo store state across tabs.
+> Desktop shows the **shop console + live customer line side by side**. On smaller screens, the customer line opens from the **Customer line** button.
 >
-> No microphone? Every demo step has a **sample voice note** — or type in any language. **Reset demo data** in the sidebar restores the seeded store.
+> You can create a store account (email + password) or use the one-click seeded demo store. Each store gets its own shareable customer line link, and orders, khata, stock and chats sync across devices.
+>
+> No microphone? Every demo step has a **sample voice note** — or type in any language. **Settings → Reset demo data** restores the seeded demo store.
 
 ### 60-second demo path
 
@@ -71,9 +73,13 @@ Built for the **Sarvam AI Year-End Hackathon** — Open Initiative track.
 ## What you can do with Shopline
 
 - **Voice notes → structured orders** — customers speak in Hindi, English, Hinglish or regional languages; ambiguity becomes a spoken clarification; orders confirm by voice and land on the dashboard with prices and stock checked.
+- **Shop accounts + multi-device store** — create your store, sign in from any device, and keep orders, khata and stock in sync on a real server-backed store.
+- **Shareable customer line** — every shop gets its own customer link; customers order from the browser or WhatsApp without installing an app.
+- **WhatsApp ordering** — customers send voice notes or text on WhatsApp; Shopline replies in their language, logs orders with a WhatsApp badge, and can notify the shop owner. A built-in simulator in Settings lets you try the flow before connecting Meta credentials.
 - **Ask your store** — the shopkeeper can ask questions by voice and hear answers from live orders, revenue, khata, stock and expiry.
 - **Khata with voice reminders** — add udhaar/payment entries by voice, hear the new balance, generate a polite voice reminder in the customer's language.
-- **Rate list → catalog** — snap a printed or handwritten rate list or supplier bill; review extracted rows; import new items and price updates.
+- **Rate list → catalog** — snap a printed or handwritten rate list or supplier bill; review extracted rows; import new items and price updates. Or scan a single product pack/price tag with Gemma 4 vision.
+- **Smart product search** — semantic search and import matching with EmbeddingGemma 2, so local names and paraphrased items still find the right product.
 - **Restock & expiry** — low-stock and expiring-soon signals, supplier order draft and translation in one tap.
 - **Live order book** — today's orders, revenue, outstanding udhaar, status pipeline (New → Packing → Out for delivery → Delivered), new-order toast, stock adjustments.
 
@@ -85,6 +91,8 @@ Built for the **Sarvam AI Year-End Hackathon** — Open Initiative track.
 |---|---|
 | **Saaras v4** — speech to text | Customer voice notes and shopkeeper voice commands in 23 languages, with auto language detection and code-mixed speech |
 | **Sarvam 105B** via **Token Factory** | Understands orders and khata entries, writes native-language replies, answers shop questions, drafts reminders and supplier orders |
+| **Token Factory — EmbeddingGemma 2** | Semantic product search, import matching, and a meaning-based fallback when an item isn't found by exact words |
+| **Token Factory — Gemma 4 (vision)** | Reads a product pack or price-tag photo and turns it into a reviewable catalog item |
 | **Sarvam Prism** — Decisions API | Calibrated confidence signals on intent and confirmation; decides when Shopline should ask again instead of placing an order |
 | **Bulbul v4 Flash** — text to speech | Speaks clarifications, confirmations, receipts, answers, khata confirmations and reminders in the customer's language |
 | **Sarvam Vision** — Document AI | Reads rate lists and supplier invoices into structured items, units and prices for review before import |
@@ -128,25 +136,28 @@ flowchart LR
 
 ## Tech & demo notes
 
-- **Stack:** Next.js 16, React 19, TypeScript, Tailwind CSS 4, deployed on Vercel.
-- **Demo data:** a fictional shop (`Sharma Kirana Store`) is seeded with a realistic kirana catalog, sample orders and khata. The console lets you rename the store and switch its language; **Reset demo data** restores the seed.
-- **State:** the hackathon demo keeps store data in your browser and syncs it across tabs — so `/store` and `/chat` stay in step. No sign-up, no database setup.
+- **Stack:** Next.js 16, React 19, TypeScript, Tailwind CSS 4, Postgres (Neon), deployed on Vercel.
+- **Demo data:** a fictional shop (`Sharma Kirana Store`) is seeded with a realistic kirana catalog, sample orders and khata. The console lets you rename the store, switch its language and connect WhatsApp; **Settings → Reset demo data** restores the seed.
+- **Store data:** shopkeeper accounts and store data live on a server-backed Postgres database, so orders, khata, stock and customer chats persist and sync across devices. New accounts start with a starter catalog.
+- **Channels:** each store has a shareable customer line link. WhatsApp ordering uses the Meta Cloud API webhook; access credentials stay server-side, and a simulator in Settings lets you test the full WhatsApp flow without them.
 
 ---
 
 ## Run locally
 
-**Prerequisites:** Node.js 20+ and npm.
+**Prerequisites:** Node.js 20+ and npm, plus a Postgres database (e.g. free Neon) and a Sarvam API key.
 
 ```bash
 git clone https://github.com/Chandan062311/shopline.git
 cd shopline
 
 cp .env.example .env.local
-# set your key from https://indus.sarvam.ai/key-management:
-# SARVAM_API_KEY=...
+# set SARVAM_API_KEY (https://indus.sarvam.ai/key-management)
+# and DATABASE_URL (Postgres connection string, sslmode=require)
+# optional: WHATSAPP_* vars for live WhatsApp ordering
 
 npm install
+npm run db:migrate   # creates the store tables
 npm run dev
 # http://localhost:3000
 ```
@@ -161,10 +172,10 @@ npm run build       # production build
 
 ## Roadmap
 
-- A shared multi-device store so a shop can run customer WhatsApp/phone and the counter together.
-- WhatsApp Business API voice notes and a Sarvam Voice Agents phone line for customers.
-- Handwritten khata → ledger import, and sending supplier orders/reminders directly.
-- Multi-shop and staff accounts, supplier contact book, printing/POS export.
+- Sarvam Voice Agents phone line and outbound udhaar reminder calls.
+- Handwritten khata → ledger import, and sending supplier orders/reminders directly on WhatsApp.
+- Multi-shop and staff accounts with role-based access, supplier contact book, printing/POS export.
+- WhatsApp OTP sign-in and richer customer inbox for shopkeepers.
 
 ---
 
@@ -172,7 +183,7 @@ npm run build       # production build
 
 - **Event:** Sarvam AI Year-End Hackathon · Dec 25–30, 2026
 - **Track:** Open Initiative
-- **Sarvam products used:** Saaras v4 · Sarvam 105B (Token Factory) · Sarvam Prism · Bulbul v4 Flash · Sarvam Vision (Document AI) · Mayura / Sarvam Translate
+- **Sarvam products used:** Saaras v4 · Bulbul v4 Flash · Sarvam 105B · Token Factory (EmbeddingGemma 2, Gemma 4 vision) · Sarvam Prism · Sarvam Vision (Document AI) · Mayura / Sarvam Translate
 - **Languages:** 11+ Indian languages across the experience (Saaras 23, 105B 11, Bulbul 11, Translate 11–23, Document AI 23)
 
 Built by [Chandan](https://github.com/Chandan062311) for the Sarvam AI Year-End Hackathon.

@@ -1,10 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { blobToDataUrl, clientOrderTurn, clientStt, clientTts } from "@/lib/client";
+import {
+  blobToDataUrl,
+  clientChatReset,
+  clientChatSession,
+  clientChatTurn,
+  clientStt,
+  clientTts,
+} from "@/lib/client";
 import { formatMoney, qtyLabel } from "@/lib/catalog";
 import { LANGS, getLang, isSupportedLang } from "@/lib/language";
-import { getStoreState, useStore } from "@/lib/store-client";
 import type { ChatMessage, LangCode, Order, OrderStatus } from "@/lib/types";
 import { useRecorder } from "@/lib/use-recorder";
 import { Icon } from "./icons";
@@ -36,10 +42,15 @@ function friendlyError(err: unknown): string {
   return "Something went wrong. Please try again.";
 }
 
-export function CustomerChat() {
-  const { state, update } = useStore();
+export function CustomerChat({ storeSlug }: { storeSlug: string }) {
   const recorder = useRecorder();
 
+  const [sessionReady, setSessionReady] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [shopName, setShopName] = useState("Shopline shop");
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [customerLang, setCustomerLang] = useState<LangCode>("hi-IN");
   const [busy, setBusy] = useState<BusyState>(null);
   const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState("");
@@ -48,8 +59,27 @@ export function CustomerChat() {
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  const messages = state?.chat.messages ?? [];
-  const chatLang = state?.chat.customerLang ?? "hi-IN";
+  useEffect(() => {
+    let cancelled = false;
+    clientChatSession(storeSlug)
+      .then((session) => {
+        if (cancelled) return;
+        setShopName(session.store.name);
+        setMessages(session.messages);
+        setOrders(session.orders);
+        setSuggestions(session.suggestions ?? []);
+        setCustomerLang(session.customerLang ?? "hi-IN");
+        setSessionReady(true);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setLoadError(friendlyError(err));
+        setSessionReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [storeSlug]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -57,117 +87,51 @@ export function CustomerChat() {
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }, [messages.length, busy, suggestions.length]);
 
-  if (!state) {
-    return (
-      <div className="flex h-full items-center justify-center rounded-[28px] border-2 border-ink bg-cream text-sm text-ink/60">
-        Loading shopline…
-      </div>
-    );
-  }
-
-  const shopName = state.store.name;
-
   async function processTurn(
     transcript: string,
-    detectedLang: string | null
+    detectedLang: string | null,
+    optimisticCustomerMessage: ChatMessage,
+    kind: "text" | "voice"
   ) {
     setBusy("thinking");
-    const fresh = getStoreState();
-    const history = fresh.chat.messages
-      .filter((m) => m.kind !== "order_card" && m.kind !== "system")
-      .slice(-8)
-      .map((m) => ({ from: (m.role === "customer" ? "customer" : "shop") as "customer" | "shop", text: m.text }));
-    const lastShop = [...fresh.chat.messages]
-      .reverse()
-      .find((m) => m.role === "shop" && m.kind !== "order_card");
-
     try {
-      const result = await clientOrderTurn({
+      const res = await clientChatTurn({
+        store: storeSlug,
         message: transcript,
         detectedLang,
-        customerLang: fresh.chat.customerLang,
-        draft: fresh.chat.draft,
-        catalog: fresh.products,
-        customerName: fresh.chat.customerName,
-        history,
-        lastShopMessage: lastShop?.text,
-        ownerLang: fresh.store.ownerLang,
-        nextOrderCode: `#${fresh.seq.order + 1}`,
+        kind,
+        customerLang,
       });
 
-      const shopMsgId = newId("m");
-      let placedOrderId: string | null = null;
-
-      update((s) => {
-        const shopMsg: ChatMessage = {
-          id: shopMsgId,
-          role: "shop",
-          kind: "voice",
-          text: result.reply,
-          lang: result.replyLang,
-          prism: result.prism,
-          ts: Date.now(),
-        };
-        s.chat.messages.push(shopMsg);
-        s.chat.draft = result.draft;
-
-        if (result.action === "placed" && result.order) {
-          const code = `#${s.seq.order + 1}`;
-          const orderId = newId("o");
-          const order: Order = {
-            id: orderId,
-            code,
-            customerName: s.chat.customerName || result.order.customerName || "Customer",
-            customerLang: result.order.sourceLang ?? result.replyLang,
-            items: result.order.items,
-            total: result.order.total,
-            status: "confirmed",
-            notes: result.order.notes,
-            customerText: result.order.customerText,
-            shopNote: result.order.shopNote,
-            prism: result.prism,
-            createdAt: Date.now(),
-          };
-          s.seq.order += 1;
-          s.orders.push(order);
-          for (const item of order.items) {
-            const product = s.products.find((p) => p.id === item.productId);
-            if (product) {
-              product.stock = Math.max(0, Math.round((product.stock - item.qty) * 1000) / 1000);
-            }
-          }
-          shopMsg.orderId = orderId;
-          placedOrderId = orderId;
-        }
-        return s;
-      });
-
-      if (placedOrderId) {
-        update((s) => {
-          s.chat.messages.push({
-            id: newId("m"),
-            role: "shop",
-            kind: "order_card",
-            text: "Order placed",
-            orderId: placedOrderId!,
-            ts: Date.now(),
-          });
-          return s;
-        });
+      // Reconcile the optimistic customer message with the persisted one, keeping
+      // any local audio data URL for instant playback.
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === optimisticCustomerMessage.id
+            ? { ...res.customerMessage, audio: optimisticCustomerMessage.audio }
+            : m
+        )
+      );
+      if (res.order) {
+        setOrders((prev) => [...prev.filter((o) => o.id !== res.order!.id), res.order!]);
+        window.dispatchEvent(new CustomEvent("shopline:refresh"));
       }
+      setCustomerLang(res.customerLang);
+      setSuggestions(res.turn.suggestions ?? []);
 
-      setSuggestions(result.suggestions ?? []);
+      const shopMessage: ChatMessage = { ...res.shopMessage };
+      setMessages((prev) => {
+        const next = [...prev, shopMessage];
+        if (res.orderCardMessage) next.push(res.orderCardMessage);
+        return next;
+      });
 
       // Speak the reply with Bulbul.
       setBusy("speaking");
       try {
-        const audio = await clientTts(result.reply, result.replyLang);
-        update((s) => {
-          const msg = s.chat.messages.find((m) => m.id === shopMsgId);
-          if (msg) msg.audio = audio;
-          return s;
-        });
-        setAutoPlayId(shopMsgId);
+        const audio = await clientTts(res.turn.reply, res.turn.replyLang, storeSlug);
+        setMessages((prev) => prev.map((m) => (m.id === shopMessage.id ? { ...m, audio } : m)));
+        setAutoPlayId(shopMessage.id);
       } catch {
         // Reply text is already visible; voice failure should not block the chat.
       }
@@ -183,7 +147,7 @@ export function CustomerChat() {
       setBusy("transcribing");
       setError(null);
       const dataUrl = dataUrlHint ?? (await blobToDataUrl(blob));
-      const stt = await clientStt(blob);
+      const stt = await clientStt(blob, undefined, storeSlug);
       const transcript = (stt.transcript ?? "").trim();
       if (!transcript) {
         setError("Kuch sunai nahi diya — please phir se boliye ya neeche likhiye.");
@@ -192,24 +156,19 @@ export function CustomerChat() {
       }
       const detected = stt.language_code;
       const detectedSupported = isSupportedLang(detected);
-      const fallbackLang = getStoreState().chat.customerLang;
-      const langForMsg: LangCode = detectedSupported ? detected : fallbackLang;
-
-      update((s) => {
-        s.chat.messages.push({
-          id: newId("m"),
-          role: "customer",
-          kind: "voice",
-          text: transcript,
-          audio: dataUrl,
-          lang: langForMsg,
-          ts: Date.now(),
-        });
-        if (detectedSupported) s.chat.customerLang = detected;
-        return s;
-      });
-
-      await processTurn(transcript, detectedSupported ? detected : null);
+      const langForMsg: LangCode = detectedSupported ? detected : customerLang;
+      const customerMessage: ChatMessage = {
+        id: newId("tmp"),
+        role: "customer",
+        kind: "voice",
+        text: transcript,
+        audio: dataUrl,
+        lang: langForMsg,
+        ts: 0,
+      };
+      setMessages((prev) => [...prev, customerMessage]);
+      if (detectedSupported) setCustomerLang(detected);
+      await processTurn(transcript, detectedSupported ? detected : null, customerMessage, "voice");
     } catch (err) {
       setError(friendlyError(err));
       setBusy(null);
@@ -223,19 +182,16 @@ export function CustomerChat() {
     setInput("");
     setSuggestions([]);
 
-    const lang = getStoreState().chat.customerLang;
-    update((s) => {
-      s.chat.messages.push({
-        id: newId("m"),
-        role: "customer",
-        kind: "text",
-        text,
-        lang,
-        ts: Date.now(),
-      });
-      return s;
-    });
-    await processTurn(text, null);
+    const customerMessage: ChatMessage = {
+      id: newId("tmp"),
+      role: "customer",
+      kind: "text",
+      text,
+      lang: customerLang,
+      ts: 0,
+    };
+    setMessages((prev) => [...prev, customerMessage]);
+    await processTurn(text, null, customerMessage, "text");
   }
 
   async function handleSample(sample: (typeof SAMPLE_NOTES)[number]) {
@@ -272,13 +228,35 @@ export function CustomerChat() {
     setBusy(null);
     setError(null);
     setSuggestions([]);
-    update((s) => {
-      s.chat.messages = [];
-      s.chat.draft = null;
-      return s;
-    });
+    setMessages([]);
+    setOrders([]);
+    void clientChatReset(storeSlug).catch(() => undefined);
   }
 
+  if (!sessionReady) {
+    return (
+      <div className="flex h-full items-center justify-center rounded-[28px] border-2 border-ink bg-cream text-sm text-ink/60">
+        Loading shopline…
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 rounded-[28px] border-2 border-ink bg-cream p-6 text-center">
+        <p className="text-[13px] font-bold text-ink">{loadError}</p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="rounded-full border-2 border-ink bg-mustard px-4 py-1.5 text-[12px] font-extrabold text-ink shadow-[2px_2px_0_0_var(--ink)]"
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+
+  const chatLang = customerLang;
   const recTime = `${String(Math.floor(recorder.seconds / 60)).padStart(2, "0")}:${String(
     recorder.seconds % 60
   ).padStart(2, "0")}`;
@@ -315,13 +293,7 @@ export function CustomerChat() {
           </span>
           <select
             value={chatLang}
-            onChange={(e) => {
-              const next = e.target.value as LangCode;
-              update((s) => {
-                s.chat.customerLang = next;
-                return s;
-              });
-            }}
+            onChange={(e) => setCustomerLang(e.target.value as LangCode)}
             className="rounded-lg border border-white/20 bg-forest px-2 py-1 text-[12px] font-semibold text-paper outline-none focus:border-mustard"
             aria-label="Customer language"
           >
@@ -364,7 +336,12 @@ export function CustomerChat() {
         )}
 
         {messages.map((m) => (
-          <ChatBubble key={m.id} message={m} order={resolveOrder(state.orders, m.orderId)} autoPlayId={autoPlayId} />
+          <ChatBubble
+            key={m.id}
+            message={m}
+            order={resolveOrder(orders, m.orderId)}
+            autoPlayId={autoPlayId}
+          />
         ))}
 
         {busy === "thinking" && (
@@ -470,7 +447,7 @@ export function CustomerChat() {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          sendText(input);
+          void sendText(input);
         }}
         className="shrink-0 border-t border-ink/10 bg-white/70 px-3 py-2.5 backdrop-blur"
       >

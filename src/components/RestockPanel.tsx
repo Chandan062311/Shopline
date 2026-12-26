@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { clientRestockDraft } from "@/lib/client";
 import { formatMoney, qtyLabel } from "@/lib/catalog";
 import { LANGS, getLang } from "@/lib/language";
-import { getStoreState, useStore } from "@/lib/store-client";
+import { useStoreData } from "@/lib/store-context";
 import type { LangCode, RestockDraftResult } from "@/lib/types";
 import { Icon } from "./icons";
 
@@ -21,7 +21,7 @@ function suggestedQty(stock: number, lowStockAt: number) {
 }
 
 export function RestockPanel() {
-  const { state } = useStore();
+  const { data: state } = useStoreData();
   const [supplierName, setSupplierName] = useState("Suryakiran Traders");
   const [supplierLang, setSupplierLang] = useState<LangCode>("en-IN");
   const [busy, setBusy] = useState(false);
@@ -54,7 +54,6 @@ export function RestockPanel() {
     setError(null);
     setCopied(null);
     try {
-      const fresh = getStoreState();
       const res = await clientRestockDraft({
         items: lowStock.map((p) => ({
           name: p.name,
@@ -64,8 +63,6 @@ export function RestockPanel() {
         })),
         supplierName: supplierName.trim() || undefined,
         supplierLang,
-        ownerLang: fresh.store.ownerLang,
-        storeName: fresh.store.name,
       });
       setResult(res);
     } catch (err) {

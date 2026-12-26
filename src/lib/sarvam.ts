@@ -71,9 +71,77 @@ export interface SttResult {
   request_id?: string;
 }
 
+const STT_ALLOWED_MIME = new Set([
+  "audio/mpeg",
+  "audio/mp3",
+  "audio/mpeg3",
+  "audio/x-mpeg-3",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/wave",
+  "audio/pcm_s16le",
+  "audio/l16",
+  "audio/raw",
+  "application/octet-stream",
+  "audio/aac",
+  "audio/x-aac",
+  "audio/aiff",
+  "audio/x-aiff",
+  "audio/ogg",
+  "audio/opus",
+  "audio/flac",
+  "audio/x-flac",
+  "audio/mp4",
+  "audio/x-m4a",
+  "audio/amr",
+  "audio/x-ms-wma",
+  "audio/webm",
+  "video/webm",
+]);
+
+function normalizeSttFile(audio: File): { blob: Blob; name: string; mime: string } {
+  const raw = (audio.type || "").split(";")[0].trim().toLowerCase();
+  const name = (audio.name || "").toLowerCase();
+  let mime = raw;
+  if (!mime || !STT_ALLOWED_MIME.has(mime)) {
+    if (name.endsWith(".mp3")) mime = "audio/mpeg";
+    else if (name.endsWith(".wav")) mime = "audio/wav";
+    else if (name.endsWith(".ogg") || name.endsWith(".opus")) mime = "audio/ogg";
+    else if (name.endsWith(".m4a") || name.endsWith(".mp4")) mime = "audio/mp4";
+    else if (name.endsWith(".aac")) mime = "audio/aac";
+    else if (name.endsWith(".flac")) mime = "audio/flac";
+    else if (name.endsWith(".amr")) mime = "audio/amr";
+    else mime = "audio/webm";
+  }
+  const ext =
+    mime === "audio/mpeg" || mime === "audio/mp3"
+      ? "mp3"
+      : mime === "audio/wav"
+      ? "wav"
+      : mime === "audio/ogg" || mime === "audio/opus"
+      ? "ogg"
+      : mime === "audio/mp4"
+      ? "m4a"
+      : mime === "audio/aac"
+      ? "aac"
+      : mime === "audio/flac"
+      ? "flac"
+      : mime === "audio/amr"
+      ? "amr"
+      : "webm";
+  const cleanName = (audio.name || `voice-note.${ext}`).replace(/[^a-zA-Z0-9._-]/g, "_");
+  const finalName = cleanName.includes(".") ? cleanName : `voice-note.${ext}`;
+  return {
+    blob: new Blob([audio], { type: mime }),
+    name: finalName,
+    mime,
+  };
+}
+
 export async function speechToText(audio: File, languageCode?: string): Promise<SttResult> {
+  const normalized = normalizeSttFile(audio);
   const form = new FormData();
-  form.append("file", audio, audio.name || "voice-note.webm");
+  form.append("file", normalized.blob, normalized.name);
   form.append("model", "saaras:v4");
   form.append("mode", "transcribe");
   if (languageCode && languageCode !== "auto") {
@@ -231,6 +299,28 @@ export async function chatText({
   );
 }
 
+function extractBalancedObject(text: string, start: number): string | null {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
 function extractJson(raw: string): unknown {
   const trimmed = raw.trim();
   const withoutFence = trimmed
@@ -240,12 +330,25 @@ function extractJson(raw: string): unknown {
   try {
     return JSON.parse(withoutFence);
   } catch {
-    const start = withoutFence.indexOf("{");
-    const end = withoutFence.lastIndexOf("}");
-    if (start >= 0 && end > start) {
-      return JSON.parse(withoutFence.slice(start, end + 1));
+    // Model may add explanation before/after the JSON object; scan balanced objects.
+    const candidates: string[] = [];
+    let searchFrom = 0;
+    while (candidates.length < 12) {
+      const start = withoutFence.indexOf("{", searchFrom);
+      if (start < 0) break;
+      const balanced = extractBalancedObject(withoutFence, start);
+      if (balanced) candidates.push(balanced);
+      searchFrom = start + 1;
     }
-    throw new Error("Model response was not valid JSON");
+    for (const candidate of candidates) {
+      try {
+        return JSON.parse(candidate);
+      } catch {
+        // try the next candidate
+      }
+    }
+    console.error("[sarvam] unparseable JSON:", raw.slice(0, 400));
+    throw new SarvamError("Model response was not valid JSON", 502, "invalid_json");
   }
 }
 
@@ -495,6 +598,112 @@ export async function docAiResults(jobId: string): Promise<DocAiResults> {
     headers: authHeaders({ Accept: "application/json" }),
   });
   return (await res.json()) as DocAiResults;
+}
+
+/* ------------------------------------------------------------------ */
+/* Token Factory — Embeddings (EmbeddingGemma 2)                       */
+/* ------------------------------------------------------------------ */
+
+export async function createEmbeddings(inputs: string[]): Promise<number[][]> {
+  if (inputs.length === 0) return [];
+  const res = await sarvamFetch("/v2/embeddings", {
+    method: "POST",
+    headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({
+      model: "embeddinggemma-2",
+      input: inputs,
+      encoding_format: "float",
+    }),
+  });
+  const data = (await res.json()) as {
+    data?: { index?: number; embedding?: number[] }[];
+  };
+  const items = data.data ?? [];
+  if (items.length !== inputs.length) {
+    throw new SarvamError("Embeddings response was incomplete.", 502, "embeddings_incomplete");
+  }
+  return items
+    .slice()
+    .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+    .map((item) => item.embedding ?? []);
+}
+
+/* ------------------------------------------------------------------ */
+/* Token Factory — Vision (Gemma 4 image understanding)                */
+/* ------------------------------------------------------------------ */
+
+export interface VisionProductResult {
+  name: string;
+  brand?: string;
+  unit?: string;
+  price?: number | null;
+  category?: string;
+  aliases?: string[];
+}
+
+export async function visionReadProduct(file: File): Promise<VisionProductResult> {
+  if (!file.type.startsWith("image/")) {
+    throw new SarvamError("Please upload a product photo (PNG/JPG/WebP).", 415, "unsupported_image");
+  }
+  if (file.size > 8 * 1024 * 1024) {
+    throw new SarvamError("Image is too large (max 8 MB).", 413, "image_too_large");
+  }
+  const base64 = Buffer.from(await file.arrayBuffer()).toString("base64");
+  const dataUri = `data:${file.type};base64,${base64}`;
+  const prompt = `You are a kirana catalog assistant. Read this product pack photo or price tag and return ONLY a JSON object with:
+{"name": "product name as printed, include pack size e.g. 'Amul Taaza Doodh 500ml'", "brand": "brand or empty", "unit": "one of kg, g, L, ml, pcs, pack, dozen", "price": number or null (INR MRP/price if visible), "category": "short category e.g. Dairy, Staples, Snacks, Personal Care", "aliases": ["2-4 short search aliases like doodh, milk"]}
+Do not add explanation or markdown. If the price is not visible, use null.`;
+
+  const buildBody = (jsonMode: boolean) =>
+    JSON.stringify({
+      model: "gemma4",
+      max_tokens: 500,
+      temperature: 0.1,
+      ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: prompt },
+            { type: "image_url", image_url: { url: dataUri } },
+          ],
+        },
+      ],
+    });
+  let res: Response;
+  try {
+    res = await sarvamFetch("/v2/chat/completions", {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: buildBody(true),
+    });
+  } catch (err) {
+    if (err instanceof SarvamError && err.status === 400) {
+      res = await sarvamFetch("/v2/chat/completions", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: buildBody(false),
+      });
+    } else {
+      throw err;
+    }
+  }
+  const data = (await res.json()) as {
+    choices?: { message?: { content?: string | null } }[];
+  };
+  const raw = data.choices?.[0]?.message?.content;
+  if (!raw) throw new SarvamError("Gemma 4 returned an empty result.", 502, "empty_vision_result");
+  let parsed: VisionProductResult;
+  try {
+    parsed = extractJson(raw) as VisionProductResult;
+  } catch (err) {
+    console.error("[vision] raw output:", raw.slice(0, 500));
+    throw err;
+  }
+  if (!parsed || typeof parsed !== "object" || !parsed.name) {
+    throw new SarvamError("Could not identify a product in this photo.", 422, "vision_no_product");
+  }
+  return parsed;
 }
 
 /* ------------------------------------------------------------------ */

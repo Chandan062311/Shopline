@@ -1,9 +1,16 @@
+import { getAuth, unauthorized } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/repo";
 import { docAiExtract, errorResponse, SarvamError } from "@/lib/sarvam";
 
 export const maxDuration = 60;
 
 export async function POST(request: Request) {
   try {
+    const auth = await getAuth();
+    if (!auth) return unauthorized();
+    const limit = await checkRateLimit(`docai:${auth.store.id}`, 20, 60);
+    if (!limit.allowed) throw new SarvamError("Too many scans. Try again in a minute.", 429, "rate_limited");
+
     const form = await request.formData();
     const file = form.get("document");
     if (!(file instanceof File)) {

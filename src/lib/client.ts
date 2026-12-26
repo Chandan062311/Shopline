@@ -1,9 +1,13 @@
 "use client";
 
-import type { AskStoreOutput, KhataParseOutput, SanitizedStoreState } from "./assistant";
+import type { AskStoreOutput, KhataParseOutput } from "./assistant";
+import type { StoreSnapshotPayload } from "./store-types";
 import type {
-  ChatDraft,
+  ChatMessage,
+  KhataEntry,
   LangCode,
+  Order,
+  OrderStatus,
   Product,
   RestockDraftResult,
   TurnResult,
@@ -28,57 +32,152 @@ export interface SttResponse {
   transcript: string;
   language_code: string;
   language_probability?: number;
+  language_info?: unknown;
 }
 
-export async function clientStt(blob: Blob, language?: LangCode | "auto"): Promise<SttResponse> {
+export async function clientStt(
+  blob: Blob,
+  language?: LangCode | "auto",
+  storeSlug?: string
+): Promise<SttResponse> {
   const form = new FormData();
-  const ext = blob.type.includes("mp4")
+  const baseType = (blob.type || "audio/webm").split(";")[0].trim().toLowerCase() || "audio/webm";
+  const ext = baseType.includes("mp4")
     ? "m4a"
-    : blob.type.includes("ogg")
+    : baseType.includes("ogg")
     ? "ogg"
-    : blob.type.includes("wav")
+    : baseType.includes("wav")
     ? "wav"
+    : baseType.includes("mpeg")
+    ? "mp3"
     : "webm";
-  form.append("audio", blob, `voice-note.${ext}`);
+  // Sarvam rejects parameterised MIME types like "audio/webm;codecs=opus".
+  const normalized = new File([blob], `voice-note.${ext}`, { type: baseType });
+  form.append("audio", normalized, normalized.name);
   if (language && language !== "auto") form.append("language", language);
+  if (storeSlug) form.append("store", storeSlug);
   const res = await fetch("/api/sarvam/stt", { method: "POST", body: form });
   return parseJson<SttResponse>(res);
 }
 
-export async function clientTts(text: string, languageCode: LangCode): Promise<string> {
+export async function clientTts(
+  text: string,
+  languageCode: LangCode,
+  storeSlug?: string
+): Promise<string> {
   const res = await fetch("/api/sarvam/tts", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, languageCode }),
+    body: JSON.stringify({ text, languageCode, store: storeSlug }),
   });
   const data = await parseJson<{ audio: string }>(res);
   return data.audio;
 }
 
-export async function clientOrderTurn(payload: {
-  message: string;
-  detectedLang?: string | null;
-  customerLang: LangCode;
-  draft?: ChatDraft | null;
-  catalog: Product[];
-  customerName?: string;
-  history?: { from: "customer" | "shop"; text: string }[];
-  lastShopMessage?: string;
-  ownerLang?: LangCode;
-  nextOrderCode?: string;
-}): Promise<TurnResult> {
-  const res = await fetch("/api/order/turn", {
+/* ------------------------------------------------------------------ */
+/* Store console (authenticated)                                       */
+/* ------------------------------------------------------------------ */
+
+export async function clientGetStoreState(): Promise<StoreSnapshotPayload> {
+  const res = await fetch("/api/store/state", { cache: "no-store" });
+  return parseJson<StoreSnapshotPayload>(res);
+}
+
+export async function clientUpdateStore(
+  patch: Partial<{
+    name: string;
+    ownerLang: LangCode;
+    whatsappNumber: string | null;
+    whatsappPhoneNumberId: string | null;
+    whatsappNotifyNumber: string | null;
+    resetDemo: boolean;
+  }>
+): Promise<StoreSnapshotPayload> {
+  const res = await fetch("/api/store/state", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  return parseJson<StoreSnapshotPayload>(res);
+}
+
+export async function clientResetDemo(): Promise<StoreSnapshotPayload> {
+  const res = await fetch("/api/store/state", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ action: "reset" }),
   });
-  return parseJson<TurnResult>(res);
+  return parseJson<StoreSnapshotPayload>(res);
+}
+
+export async function clientUpdateOrderStatus(
+  orderId: string,
+  status: OrderStatus
+): Promise<{ order: Order }> {
+  const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  });
+  return parseJson<{ order: Order }>(res);
+}
+
+export async function clientAdjustStock(
+  productId: string,
+  delta: number
+): Promise<{ product: Product }> {
+  const res = await fetch(`/api/products/${encodeURIComponent(productId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ stockDelta: delta }),
+  });
+  return parseJson<{ product: Product }>(res);
+}
+
+export interface ProductImportRow {
+  name: string;
+  unit?: string | null;
+  stock?: number;
+  price?: number;
+}
+
+export async function clientImportProducts(rows: ProductImportRow[]): Promise<{
+  added: number;
+  updated: number;
+  products: Product[];
+}> {
+  const res = await fetch("/api/products/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ rows }),
+  });
+  return parseJson<{ added: number; updated: number; products: Product[] }>(res);
+}
+
+export async function clientProductSearch(
+  query: string
+): Promise<{ products: Product[]; semantic: boolean }> {
+  const res = await fetch(`/api/products/search?q=${encodeURIComponent(query)}`, { cache: "no-store" });
+  return parseJson<{ products: Product[]; semantic: boolean }>(res);
+}
+
+export async function clientAddKhata(entry: {
+  customer: string;
+  amount: number;
+  kind: "credit" | "payment";
+  note?: string;
+}): Promise<{ entry: KhataEntry }> {
+  const res = await fetch("/api/khata", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(entry),
+  });
+  return parseJson<{ entry: KhataEntry }>(res);
 }
 
 export async function clientAskStore(payload: {
   question: string;
   detectedLang?: string | null;
-  state: SanitizedStoreState;
 }): Promise<AskStoreOutput> {
   const res = await fetch("/api/store/ask", {
     method: "POST",
@@ -90,9 +189,7 @@ export async function clientAskStore(payload: {
 
 export async function clientKhataParse(payload: {
   message: string;
-  ownerLang: LangCode;
   detectedLang?: string | null;
-  knownCustomers: { customer: string; balance: number }[];
 }): Promise<KhataParseOutput> {
   const res = await fetch("/api/khata/parse", {
     method: "POST",
@@ -107,7 +204,6 @@ export async function clientKhataReminder(payload: {
   amount: number;
   balance?: number;
   lang: LangCode;
-  storeName: string;
 }): Promise<{ message: string; lang: LangCode }> {
   const res = await fetch("/api/khata/reminder", {
     method: "POST",
@@ -118,11 +214,9 @@ export async function clientKhataReminder(payload: {
 }
 
 export async function clientRestockDraft(payload: {
-  items: { name: string; unit: string; stock: number; lowStockAt: number }[];
+  items?: { name: string; unit: string; stock: number; lowStockAt: number }[];
   supplierName?: string;
   supplierLang: LangCode;
-  ownerLang: LangCode;
-  storeName: string;
 }): Promise<RestockDraftResult> {
   const res = await fetch("/api/restock/draft", {
     method: "POST",
@@ -131,6 +225,115 @@ export async function clientRestockDraft(payload: {
   });
   return parseJson<RestockDraftResult>(res);
 }
+
+/* ------------------------------------------------------------------ */
+/* Vision — Gemma 4 product photo scan                                 */
+/* ------------------------------------------------------------------ */
+
+export interface VisionScanItem {
+  name: string;
+  unit: string;
+  price: number;
+  stock: number;
+  category: string;
+  aliases: string[];
+  brand?: string;
+  priceVisible?: boolean;
+}
+
+export async function clientVisionProduct(file: File): Promise<{ item: VisionScanItem }> {
+  const form = new FormData();
+  form.append("image", file, file.name || "product.jpg");
+  const res = await fetch("/api/vision/product", { method: "POST", body: form });
+  return parseJson<{ item: VisionScanItem }>(res);
+}
+
+/* ------------------------------------------------------------------ */
+/* Public customer line (visitor-scoped)                               */
+/* ------------------------------------------------------------------ */
+
+export interface ChatSessionResponse {
+  ok: true;
+  conversationId: string;
+  store: { id: string; slug: string; name: string; ownerLang: LangCode };
+  messages: ChatMessage[];
+  orders: Order[];
+  draft: unknown;
+  suggestions: string[];
+  customerName: string;
+  customerLang: LangCode;
+}
+
+export async function clientChatSession(storeSlug: string): Promise<ChatSessionResponse> {
+  const res = await fetch(`/api/chat/session?store=${encodeURIComponent(storeSlug)}`, {
+    cache: "no-store",
+  });
+  return parseJson<ChatSessionResponse>(res);
+}
+
+export interface ChatTurnResponse {
+  ok: true;
+  turn: TurnResult;
+  customerMessage: ChatMessage;
+  shopMessage: ChatMessage;
+  orderCardMessage?: ChatMessage;
+  order?: Order;
+  conversationId: string;
+  customerLang: LangCode;
+  store: { id: string; slug: string; name: string; ownerLang: LangCode };
+}
+
+export async function clientChatTurn(payload: {
+  store: string;
+  message: string;
+  detectedLang?: string | null;
+  kind?: "text" | "voice";
+  customerLang?: LangCode;
+}): Promise<ChatTurnResponse> {
+  const res = await fetch("/api/chat/turn", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseJson<ChatTurnResponse>(res);
+}
+
+export async function clientChatReset(store: string): Promise<void> {
+  const res = await fetch("/api/chat/reset", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ store }),
+  });
+  await parseJson<{ ok: true }>(res);
+}
+
+/* ------------------------------------------------------------------ */
+/* WhatsApp simulator (authenticated)                                  */
+/* ------------------------------------------------------------------ */
+
+export async function clientWhatsAppSimulate(payload: {
+  message: string;
+  phone?: string;
+  name?: string;
+}): Promise<{
+  ok: true;
+  reply: string;
+  replyLang: LangCode;
+  action: string;
+  suggestions: string[];
+  order?: Order;
+}> {
+  const res = await fetch("/api/whatsapp/simulate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+/* ------------------------------------------------------------------ */
+/* Document AI (Sarvam Vision)                                         */
+/* ------------------------------------------------------------------ */
 
 export interface DocAiExtractStart {
   jobId: string;
@@ -153,14 +356,22 @@ export interface DocAiStatusResponse {
   result?: {
     document_kind?: string | null;
     supplier_name?: string | null;
-    items?: { name?: string; quantity?: number | null; unit?: string | null; rate?: number | null; amount?: number | null }[];
+    items?: {
+      name?: string;
+      quantity?: number | null;
+      unit?: string | null;
+      rate?: number | null;
+      amount?: number | null;
+    }[];
     total_amount?: number | null;
   };
   annotations?: unknown;
 }
 
 export async function clientDocAiStatus(jobId: string): Promise<DocAiStatusResponse> {
-  const res = await fetch(`/api/docai/status?jobId=${encodeURIComponent(jobId)}`);
+  const res = await fetch(`/api/docai/status?jobId=${encodeURIComponent(jobId)}`, {
+    cache: "no-store",
+  });
   return parseJson<DocAiStatusResponse>(res);
 }
 

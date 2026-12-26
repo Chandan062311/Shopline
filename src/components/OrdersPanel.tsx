@@ -1,8 +1,9 @@
 "use client";
 
+import { clientUpdateOrderStatus } from "@/lib/client";
 import { formatMoney, qtyLabel } from "@/lib/catalog";
 import { getLang } from "@/lib/language";
-import { useStore } from "@/lib/store-client";
+import { useStoreData } from "@/lib/store-context";
 import type { Order, OrderStatus } from "@/lib/types";
 import { Icon } from "./icons";
 
@@ -43,19 +44,20 @@ function clockTime(ts: number): string {
 }
 
 export function OrdersPanel() {
-  const { state, update } = useStore();
+  const { data: state, refresh } = useStoreData();
   if (!state) return null;
 
   const orders = [...state.orders].sort((a, b) => b.createdAt - a.createdAt);
 
-  function advance(order: Order) {
+  async function advance(order: Order) {
     const action = NEXT_ACTION[order.status];
     if (!action) return;
-    update((s) => {
-      const target = s.orders.find((o) => o.id === order.id);
-      if (target) target.status = action.next;
-      return s;
-    });
+    try {
+      await clientUpdateOrderStatus(order.id, action.next);
+      await refresh();
+    } catch {
+      // Keep current status if the update failed; provider refresh will resync.
+    }
   }
 
   return (
@@ -108,6 +110,11 @@ export function OrdersPanel() {
                   <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink/45">
                     <Icon name="clock" size={11} />
                     {clockTime(order.createdAt)} · {timeAgo(order.createdAt)} · {lang.label}
+                    {order.channel === "whatsapp" && (
+                      <span className="rounded-full border border-forest/25 bg-[#DFF1E7] px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide text-forest">
+                        WhatsApp
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>

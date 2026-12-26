@@ -1,0 +1,119 @@
+-- Shopline production schema (Neon Postgres)
+
+CREATE TABLE IF NOT EXISTS users (
+  id text PRIMARY KEY,
+  email text UNIQUE NOT NULL,
+  name text NOT NULL DEFAULT '',
+  password_hash text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS stores (
+  id text PRIMARY KEY,
+  slug text UNIQUE NOT NULL,
+  name text NOT NULL,
+  owner_lang text NOT NULL DEFAULT 'hi-IN',
+  next_order_no integer NOT NULL DEFAULT 1041,
+  whatsapp_number text,
+  whatsapp_phone_number_id text,
+  whatsapp_notify_number text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS store_members (
+  store_id text NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role text NOT NULL DEFAULT 'owner',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (store_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  id text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  store_id text REFERENCES stores(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS products (
+  id text PRIMARY KEY,
+  store_id text NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  aliases jsonb NOT NULL DEFAULT '[]'::jsonb,
+  unit text NOT NULL DEFAULT 'pcs',
+  price numeric(12,2) NOT NULL DEFAULT 0,
+  stock numeric(12,3) NOT NULL DEFAULT 0,
+  low_stock_at numeric(12,3) NOT NULL DEFAULT 1,
+  category text NOT NULL DEFAULT 'General',
+  expiry date,
+  embedding jsonb,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS products_store_idx ON products(store_id);
+
+CREATE TABLE IF NOT EXISTS orders (
+  id text PRIMARY KEY,
+  store_id text NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+  code text NOT NULL,
+  customer_name text NOT NULL DEFAULT 'Customer',
+  customer_phone text,
+  customer_lang text NOT NULL DEFAULT 'hi-IN',
+  items jsonb NOT NULL DEFAULT '[]'::jsonb,
+  total numeric(12,2) NOT NULL DEFAULT 0,
+  status text NOT NULL DEFAULT 'confirmed',
+  notes text,
+  customer_text text,
+  shop_note text,
+  prism jsonb,
+  channel text NOT NULL DEFAULT 'web',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS orders_store_created_idx ON orders(store_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS khata (
+  id text PRIMARY KEY,
+  store_id text NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+  customer text NOT NULL,
+  amount numeric(12,2) NOT NULL,
+  kind text NOT NULL CHECK(kind IN ('credit','payment')),
+  note text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS khata_store_idx ON khata(store_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS conversations (
+  id text PRIMARY KEY,
+  store_id text NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+  channel text NOT NULL DEFAULT 'web',
+  external_key text NOT NULL,
+  customer_name text NOT NULL DEFAULT 'Customer',
+  customer_lang text NOT NULL DEFAULT 'hi-IN',
+  draft jsonb,
+  suggestions jsonb,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (store_id, channel, external_key)
+);
+CREATE INDEX IF NOT EXISTS conversations_store_idx ON conversations(store_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id text PRIMARY KEY,
+  conversation_id text NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  role text NOT NULL,
+  kind text NOT NULL DEFAULT 'text',
+  text text NOT NULL,
+  lang text,
+  prism jsonb,
+  order_id text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS messages_conversation_idx ON messages(conversation_id, created_at);
+
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key text PRIMARY KEY,
+  window_start bigint NOT NULL,
+  count integer NOT NULL
+);

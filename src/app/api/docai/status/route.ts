@@ -1,3 +1,4 @@
+import { getAuth, unauthorized } from "@/lib/auth";
 import { docAiResults, docAiStatus, errorResponse, SarvamError } from "@/lib/sarvam";
 import type { ExtractResult } from "@/lib/types";
 
@@ -7,6 +8,8 @@ const TERMINAL = new Set(["completed", "partially_completed", "failed", "rejecte
 
 export async function GET(request: Request) {
   try {
+    const auth = await getAuth();
+    if (!auth) return unauthorized();
     const jobId = new URL(request.url).searchParams.get("jobId");
     if (!jobId) throw new SarvamError("Missing jobId.", 400, "missing_job_id");
 

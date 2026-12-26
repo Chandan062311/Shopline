@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { clientResetDemo, clientUpdateStore } from "@/lib/client";
 import { formatMoney, khataBalances, todayStart } from "@/lib/catalog";
 import { LANGS } from "@/lib/language";
-import { useStore } from "@/lib/store-client";
+import { useStoreData } from "@/lib/store-context";
 import type { LangCode } from "@/lib/types";
 import { AskBar } from "./AskBar";
 import { CustomerChat } from "./CustomerChat";
@@ -12,18 +13,29 @@ import { Icon, type IconName } from "./icons";
 import { KhataPanel } from "./KhataPanel";
 import { OrdersPanel } from "./OrdersPanel";
 import { RestockPanel } from "./RestockPanel";
+import { SettingsPanel } from "./SettingsPanel";
 import { StockPanel } from "./StockPanel";
 
-type Tab = "orders" | "khata" | "stock" | "restock";
+type Tab = "orders" | "khata" | "stock" | "restock" | "settings";
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "orders", label: "Orders", icon: "receipt" },
   { id: "khata", label: "Khata", icon: "wallet" },
   { id: "stock", label: "Stock", icon: "box" },
   { id: "restock", label: "Restock", icon: "truck" },
+  { id: "settings", label: "Settings", icon: "gear" },
 ];
 
-const SARVAM_CHIPS = ["Saaras v4", "Bulbul v4", "Sarvam 105B", "Prism", "Sarvam Vision", "Translate"];
+const SARVAM_CHIPS = [
+  "Saaras v4",
+  "Bulbul v4",
+  "Sarvam 105B",
+  "Prism",
+  "Sarvam Vision",
+  "EmbeddingGemma 2",
+  "Gemma 4",
+  "Translate",
+];
 
 function daysToExpiry(expiry?: string): number | null {
   if (!expiry) return null;
@@ -33,10 +45,11 @@ function daysToExpiry(expiry?: string): number | null {
 }
 
 export function StoreConsole() {
-  const { state, update, reset } = useStore();
+  const { data: state, loading, error, refresh } = useStoreData();
   const [tab, setTab] = useState<Tab>("orders");
   const [chatOpen, setChatOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
   const prevCountRef = useRef<number | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -80,12 +93,25 @@ export function StoreConsole() {
   if (!state) {
     return (
       <div className="grid min-h-dvh place-items-center bg-paper">
-        <div className="flex items-center gap-2 text-[13px] font-bold text-ink/50">
-          <span className="typing-dot" />
-          <span className="typing-dot" style={{ animationDelay: "0.15s" }} />
-          <span className="typing-dot" style={{ animationDelay: "0.3s" }} />
-          Loading your store…
-        </div>
+        {error && !loading ? (
+          <div className="flex flex-col items-center gap-3 text-center">
+            <p className="text-[13px] font-bold text-clay">{error}</p>
+            <button
+              type="button"
+              onClick={() => void refresh()}
+              className="rounded-full border-2 border-ink bg-mustard px-4 py-1.5 text-[12px] font-extrabold text-ink shadow-[2px_2px_0_0_var(--ink)]"
+            >
+              Try again
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 text-[13px] font-bold text-ink/50">
+            <span className="typing-dot" />
+            <span className="typing-dot" style={{ animationDelay: "0.15s" }} />
+            <span className="typing-dot" style={{ animationDelay: "0.3s" }} />
+            Loading your store…
+          </div>
+        )}
       </div>
     );
   }
@@ -116,28 +142,40 @@ export function StoreConsole() {
     khata: balances.length || null,
     stock: lowStock.length || null,
     restock: lowStock.length || null,
+    settings: null,
   };
 
-  function setOwnerLang(lang: LangCode) {
-    update((s) => {
-      s.store.ownerLang = lang;
-      return s;
-    });
+  async function setOwnerLang(lang: LangCode) {
+    try {
+      await clientUpdateStore({ ownerLang: lang });
+      await refresh();
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : "Could not update language");
+      setTimeout(() => setToast(null), 2500);
+    }
   }
 
-  function renameStore(name: string) {
-    update((s) => {
-      s.store.name = name;
-      return s;
-    });
+  async function saveStoreName() {
+    const next = (nameDraft ?? state!.store.name).trim();
+    setNameDraft(null);
+    if (!next || next === state!.store.name) return;
+    try {
+      await clientUpdateStore({ name: next });
+      await refresh();
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : "Could not rename store");
+      setTimeout(() => setToast(null), 2500);
+    }
   }
 
-  function resetDemo() {
-    if (window.confirm("Reset the demo store back to seed data? This clears live orders and chat.")) {
-      reset();
-      setChatOpen(false);
-      setToast("Demo data reset");
-      setTimeout(() => setToast(null), 2200);
+  async function resetDemo() {
+    if (!window.confirm("Reset the demo store back to seed data? This clears live orders and chat.")) return;
+    try {
+      await clientResetDemo();
+      window.location.reload();
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : "Could not reset demo data");
+      setTimeout(() => setToast(null), 2500);
     }
   }
 
@@ -147,7 +185,7 @@ export function StoreConsole() {
 
       <div className="relative mx-auto flex max-w-[1620px] gap-4 px-3 py-4 sm:px-4 lg:px-5">
         {/* Sidebar */}
-        <aside className="sticky top-4 hidden h-[calc(100dvh-2rem)] w-[232px] shrink-0 flex-col rounded-[26px] border-2 border-ink bg-forest p-4 text-paper shadow-[5px_5px_0_0_var(--ink)] lg:flex">
+        <aside className="no-scrollbar sticky top-4 hidden h-[calc(100dvh-2rem)] w-[232px] shrink-0 flex-col overflow-y-auto rounded-[26px] border-2 border-ink bg-forest p-4 text-paper shadow-[5px_5px_0_0_var(--ink)] lg:flex">
           <Link href="/" className="flex items-center gap-2.5">
             <span className="grid h-10 w-10 place-items-center rounded-xl border-2 border-ink bg-mustard text-ink shadow-[2px_2px_0_0_var(--ink)]">
               <Icon name="shop" size={19} />
@@ -167,8 +205,12 @@ export function StoreConsole() {
               Your store
             </label>
             <input
-              value={state.store.name}
-              onChange={(e) => renameStore(e.target.value)}
+              value={nameDraft ?? state.store.name}
+              onChange={(e) => setNameDraft(e.target.value)}
+              onBlur={() => void saveStoreName()}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+              }}
               className="mt-1 w-full border-b border-dashed border-white/25 bg-transparent pb-1 text-[13.5px] font-bold text-paper outline-none placeholder:text-paper/40 focus:border-mustard"
               aria-label="Store name"
             />
@@ -242,7 +284,7 @@ export function StoreConsole() {
                   Open phone
                 </button>
                 <Link
-                  href="/chat"
+                  href={`/s/${state.store.slug}`}
                   target="_blank"
                   className="grid h-8 w-8 place-items-center rounded-full border border-white/25 text-paper/75 transition-colors hover:bg-white/10 hover:text-paper"
                   title="Open customer chat in new tab"
@@ -269,13 +311,19 @@ export function StoreConsole() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={resetDemo}
-              className="flex w-full items-center justify-center gap-1.5 rounded-full border border-white/15 px-2 py-1.5 text-[10.5px] font-semibold text-paper/50 transition-colors hover:border-white/35 hover:text-paper/80"
-            >
-              <Icon name="refresh" size={11} /> Reset demo data
-            </button>
+            {state.store.slug === "demo" ? (
+              <button
+                type="button"
+                onClick={() => void resetDemo()}
+                className="flex w-full items-center justify-center gap-1.5 rounded-full border border-white/15 px-2 py-1.5 text-[10.5px] font-semibold text-paper/50 transition-colors hover:border-white/35 hover:text-paper/80"
+              >
+                <Icon name="refresh" size={11} /> Reset demo data
+              </button>
+            ) : (
+              <div className="truncate px-1 text-center text-[10px] font-medium text-paper/40">
+                Signed in · {state.user.email}
+              </div>
+            )}
           </div>
         </aside>
 
@@ -378,6 +426,7 @@ export function StoreConsole() {
             {tab === "khata" && <KhataPanel />}
             {tab === "stock" && <StockPanel />}
             {tab === "restock" && <RestockPanel />}
+            {tab === "settings" && <SettingsPanel />}
           </div>
         </main>
 
@@ -394,7 +443,7 @@ export function StoreConsole() {
               </div>
             </div>
             <Link
-              href="/chat"
+              href={`/s/${state.store.slug}`}
               target="_blank"
               className="text-[11px] font-bold text-clay underline decoration-dotted underline-offset-2 hover:text-ink"
             >
@@ -402,7 +451,7 @@ export function StoreConsole() {
             </Link>
           </div>
           <div className="min-h-0 flex-1">
-            <CustomerChat />
+            <CustomerChat storeSlug={state.store.slug} />
           </div>
         </aside>
       </div>
@@ -433,7 +482,7 @@ export function StoreConsole() {
               </button>
             </div>
             <div className="min-h-0 flex-1">
-              <CustomerChat />
+              <CustomerChat storeSlug={state.store.slug} />
             </div>
           </div>
         </div>

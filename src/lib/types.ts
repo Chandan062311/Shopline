@@ -54,6 +54,7 @@ export interface Order {
   id: string;
   code: string;
   customerName: string;
+  customerPhone?: string;
   customerLang: LangCode;
   items: OrderItem[];
   total: number;
@@ -62,6 +63,7 @@ export interface Order {
   customerText?: string;
   shopNote?: string;
   prism?: PrismSignals;
+  channel?: "web" | "whatsapp" | "demo" | string;
   createdAt: number;
 }
 

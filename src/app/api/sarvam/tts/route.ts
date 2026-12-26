@@ -1,4 +1,6 @@
+import { clientIp, getAuth } from "@/lib/auth";
 import { getLang } from "@/lib/language";
+import { checkRateLimit, getStoreBySlug } from "@/lib/repo";
 import { errorResponse, SarvamError, textToSpeech } from "@/lib/sarvam";
 import type { LangCode } from "@/lib/types";
 
@@ -8,6 +10,7 @@ interface TtsBody {
   text?: string;
   languageCode?: string;
   speaker?: string;
+  store?: string;
 }
 
 export async function POST(request: Request) {
@@ -15,6 +18,18 @@ export async function POST(request: Request) {
     const body = (await request.json()) as TtsBody;
     const text = (body.text ?? "").trim();
     if (!text) throw new SarvamError("Missing text.", 400, "missing_text");
+    if (text.length > 1600) throw new SarvamError("Text is too long for speech.", 400, "text_too_long");
+
+    const auth = await getAuth();
+    if (!auth) {
+      if (!body.store) return Response.json({ error: "Please sign in to continue." }, { status: 401 });
+      const store = await getStoreBySlug(body.store);
+      if (!store) return Response.json({ error: "Store not found." }, { status: 404 });
+    }
+    const limit = await checkRateLimit(`tts:${clientIp(request)}`, 60, 60);
+    if (!limit.allowed) {
+      throw new SarvamError("Too many voice replies. Please wait a moment.", 429, "rate_limited");
+    }
 
     const lang = getLang(body.languageCode) as ReturnType<typeof getLang>;
     const result = await textToSpeech({

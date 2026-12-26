@@ -1,14 +1,24 @@
+import { q1 } from "@/lib/db";
 import { errorResponse } from "@/lib/sarvam";
 
 export const maxDuration = 60;
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
+  let database = "ok";
+  try {
+    await q1("select 1");
+  } catch {
+    database = "unavailable";
+  }
   return Response.json({
-    ok: true,
+    ok: database === "ok",
     keyConfigured: Boolean(process.env.SARVAM_API_KEY),
+    database,
     service: "Shopline",
     host: url.host,
+    channels: ["web", "whatsapp"],
+    auth: "email + session",
     sarvam: {
       stt: "saaras:v4",
       tts: "bulbul:v4-flash",
@@ -16,6 +26,8 @@ export async function GET(request: Request) {
       translate: "Sarvam Translate / Mayura",
       decisions: "sarvam-prism",
       documentAi: "sarvam-vision-v1",
+      embeddings: "embeddinggemma-2",
+      vision: "gemma4",
     },
   });
 }

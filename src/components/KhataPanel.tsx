@@ -1,10 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { clientKhataParse, clientKhataReminder, clientStt, clientTts } from "@/lib/client";
+import {
+  clientAddKhata,
+  clientKhataParse,
+  clientKhataReminder,
+  clientStt,
+  clientTts,
+} from "@/lib/client";
 import { formatMoney, khataBalances } from "@/lib/catalog";
 import { LANGS, getLang } from "@/lib/language";
-import { getStoreState, useStore } from "@/lib/store-client";
+import { useStoreData } from "@/lib/store-context";
 import type { LangCode } from "@/lib/types";
 import { useRecorder } from "@/lib/use-recorder";
 import { Icon } from "./icons";
@@ -29,16 +35,12 @@ interface ReminderState {
   autoPlay?: boolean;
 }
 
-function newId() {
-  return `k_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-}
-
 function shortDate(ts: number) {
   return new Date(ts).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
 
 export function KhataPanel() {
-  const { state, update } = useStore();
+  const { data: state, refresh } = useStoreData();
   const recorder = useRecorder();
 
   const [input, setInput] = useState("");
@@ -50,6 +52,8 @@ export function KhataPanel() {
   const [reminders, setReminders] = useState<Record<string, ReminderState>>({});
 
   if (!state) return null;
+  const storeSlug = state.store.slug;
+  const ownerLang = state.store.ownerLang;
 
   const balances = khataBalances(state.khata);
   const totalOutstanding = Math.round(balances.reduce((s, b) => s + b.balance, 0) * 100) / 100;
@@ -60,12 +64,9 @@ export function KhataPanel() {
     setError(null);
     setBusy("thinking");
     try {
-      const fresh = getStoreState();
       const res = await clientKhataParse({
         message: text,
-        ownerLang: fresh.store.ownerLang,
         detectedLang,
-        knownCustomers: khataBalances(fresh.khata),
       });
 
       if (!res.confident) {
@@ -74,17 +75,13 @@ export function KhataPanel() {
         return;
       }
 
-      update((s) => {
-        s.khata.push({
-          id: newId(),
-          customer: res.customer,
-          amount: res.amount,
-          kind: res.kind,
-          note: res.note,
-          createdAt: Date.now(),
-        });
-        return s;
+      await clientAddKhata({
+        customer: res.customer,
+        amount: res.amount,
+        kind: res.kind,
+        note: res.note,
       });
+      await refresh();
 
       setInput("");
       setReply({
@@ -97,7 +94,7 @@ export function KhataPanel() {
 
       setBusy("speaking");
       try {
-        const audio = await clientTts(res.reply, fresh.store.ownerLang);
+        const audio = await clientTts(res.reply, ownerLang, storeSlug);
         setReply((prev) => (prev ? { ...prev, audio } : prev));
         setAutoKey((k) => k + 1);
       } catch {
@@ -118,7 +115,7 @@ export function KhataPanel() {
       if (!blob || blob.size === 0) return;
       setBusy("thinking");
       try {
-        const stt = await clientStt(blob);
+        const stt = await clientStt(blob, undefined, storeSlug);
         const transcript = (stt.transcript ?? "").trim();
         if (!transcript) {
           setError("Kuch sunai nahi diya. Please try again.");
@@ -144,7 +141,7 @@ export function KhataPanel() {
       const res = await fetch("/demo/khata-1.mp3");
       if (!res.ok) throw new Error("Sample voice note is missing.");
       const blob = await res.blob();
-      const stt = await clientStt(blob);
+      const stt = await clientStt(blob, undefined, storeSlug);
       const transcript = (stt.transcript ?? "").trim();
       if (!transcript) throw new Error("Could not transcribe the sample.");
       setInput(transcript);
@@ -158,17 +155,15 @@ export function KhataPanel() {
   async function remind(customer: string, balance: number) {
     setReminders((prev) => ({ ...prev, [customer]: { loading: true } }));
     try {
-      const fresh = getStoreState();
       const res = await clientKhataReminder({
         customer,
         amount: balance,
         balance,
         lang: reminderLang,
-        storeName: fresh.store.name,
       });
       let audio: string | undefined;
       try {
-        audio = await clientTts(res.message, reminderLang);
+        audio = await clientTts(res.message, reminderLang, storeSlug);
       } catch {
         audio = undefined;
       }

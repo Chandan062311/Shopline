@@ -1,27 +1,30 @@
 import { parseKhataEntry } from "@/lib/assistant";
+import { getAuth, unauthorized } from "@/lib/auth";
+import { khataBalances } from "@/lib/catalog";
+import { getStoreSnapshot } from "@/lib/repo";
 import { errorResponse, SarvamError } from "@/lib/sarvam";
-import type { LangCode } from "@/lib/types";
 
 export const maxDuration = 60;
 
 interface KhataParseBody {
   message?: string;
-  ownerLang?: LangCode;
   detectedLang?: string | null;
-  knownCustomers?: { customer: string; balance: number }[];
 }
 
 export async function POST(request: Request) {
   try {
+    const auth = await getAuth();
+    if (!auth) return unauthorized();
     const body = (await request.json()) as KhataParseBody;
     const message = (body.message ?? "").trim();
     if (!message) throw new SarvamError("Missing message.", 400, "missing_message");
 
+    const snapshot = await getStoreSnapshot(auth.store);
     const result = await parseKhataEntry({
       message: message.slice(0, 1000),
-      ownerLang: body.ownerLang ?? "hi-IN",
+      ownerLang: auth.store.ownerLang,
       detectedLang: body.detectedLang,
-      knownCustomers: (body.knownCustomers ?? []).slice(0, 100),
+      knownCustomers: khataBalances(snapshot.khata).slice(0, 100),
     });
     return Response.json(result);
   } catch (err) {

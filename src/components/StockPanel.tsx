@@ -2,13 +2,17 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  clientAdjustStock,
   clientDocAiExtract,
   clientDocAiStatus,
+  clientImportProducts,
+  clientProductSearch,
+  clientVisionProduct,
   type DocAiStatusResponse,
 } from "@/lib/client";
-import { matchExistingProductByName, normalizeUnit, qtyLabel, tokenize } from "@/lib/catalog";
-import { useStore } from "@/lib/store-client";
-import type { Unit } from "@/lib/types";
+import { normalizeUnit, qtyLabel } from "@/lib/catalog";
+import { useStoreData } from "@/lib/store-context";
+import type { Product, Unit } from "@/lib/types";
 import { Icon } from "./icons";
 
 const UNITS: Unit[] = ["kg", "g", "L", "ml", "pcs", "pack", "dozen"];
@@ -22,7 +26,7 @@ interface PreviewRow {
   price: number;
 }
 
-type Stage = "idle" | "uploading" | "processing" | "review" | "importing";
+type Stage = "idle" | "uploading" | "processing" | "scanning" | "review" | "importing";
 
 function guessUnit(name: string, fromDoc: string | null | undefined): Unit {
   const direct = normalizeUnit(fromDoc);
@@ -43,10 +47,15 @@ function daysToExpiry(expiry?: string): number | null {
 }
 
 export function StockPanel() {
-  const { state, update } = useStore();
+  const { data: state, refresh } = useStoreData();
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const visionRef = useRef<HTMLInputElement | null>(null);
 
   const [search, setSearch] = useState("");
+  const [aiResults, setAiResults] = useState<Product[] | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const searchSeqRef = useRef(0);
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [stage, setStage] = useState<Stage>("idle");
   const [jobId, setJobId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -139,13 +148,44 @@ export function StockPanel() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return products;
+    if (aiResults) return aiResults;
     return products.filter(
       (p) =>
         p.name.toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q) ||
         p.aliases.some((a) => a.toLowerCase().includes(q))
     );
-  }, [products, search]);
+  }, [products, search, aiResults]);
+
+  useEffect(() => {
+    return () => {
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    };
+  }, []);
+
+  function onSearchChange(value: string) {
+    setSearch(value);
+    setAiResults(null);
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    const q = value.trim();
+    if (q.length < 2) {
+      setAiBusy(false);
+      return;
+    }
+    const seq = ++searchSeqRef.current;
+    setAiBusy(true);
+    searchTimerRef.current = setTimeout(async () => {
+      try {
+        const res = await clientProductSearch(q);
+        if (searchSeqRef.current !== seq) return;
+        setAiResults(res.products);
+      } catch {
+        if (searchSeqRef.current === seq) setAiResults(null);
+      } finally {
+        if (searchSeqRef.current === seq) setAiBusy(false);
+      }
+    }, 350);
+  }
 
   if (!state) return null;
 
@@ -181,68 +221,88 @@ export function StockPanel() {
     }
   }
 
+  async function startVision(file: File) {
+    setError(null);
+    setNotice(null);
+    setRows([]);
+    setDocMeta(null);
+    setStage("scanning");
+    try {
+      const res = await clientVisionProduct(file);
+      const item = res.item;
+      const unit = (UNITS.includes(item.unit as Unit) ? item.unit : "pcs") as Unit;
+      setRows([
+        {
+          key: `vision_${Date.now()}`,
+          include: true,
+          name: item.name,
+          unit,
+          stock: item.stock,
+          price: item.price,
+        },
+      ]);
+      setDocMeta({
+        kind: "Gemma 4 vision · product photo",
+        supplier: item.brand || item.category || "",
+        pages: null,
+      });
+      if (item.priceVisible === false) {
+        setNotice("Price wasn't visible in the photo — please check the price before adding.");
+      }
+      setStage("review");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not read the product photo.");
+      setStage("idle");
+    }
+  }
+
   function updateRow(key: string, patch: Partial<PreviewRow>) {
     setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   }
 
-  function commitImport() {
+  async function commitImport() {
     const included = rows.filter((r) => r.include && r.name.trim().length > 0);
     if (included.length === 0) {
       setError("Select at least one row to import.");
       return;
     }
+    const source = docMeta?.kind.toLowerCase().includes("gemma") ? "Gemma 4 vision" : "Sarvam Vision";
     setStage("importing");
-    let added = 0;
-    let updated = 0;
-
-    update((s) => {
-      included.forEach((row, idx) => {
-        const name = row.name.trim();
-        const price = Number.isFinite(row.price) ? Math.max(0, row.price) : 0;
-        const stockToAdd = Number.isFinite(row.stock) ? Math.max(0, row.stock) : 0;
-        const matches = matchExistingProductByName(name, s.products);
-        const existing = matches;
-        if (existing) {
-          if (price > 0) existing.price = price;
-          existing.stock = Math.round((existing.stock + stockToAdd) * 1000) / 1000;
-          updated += 1;
-        } else {
-          const aliases = Array.from(new Set(tokenize(name).filter((t) => t.length >= 3))).slice(0, 6);
-          s.products.push({
-            id: `p_imp_${Date.now()}_${idx}`,
-            name,
-            aliases: aliases.length ? aliases : [name.toLowerCase()],
-            unit: row.unit,
-            price,
-            stock: stockToAdd,
-            lowStockAt: Math.max(1, Math.round(stockToAdd * 0.35)),
-            category: "Imported from document",
-          });
-          added += 1;
-        }
-      });
-      return s;
-    });
-
-    setRows([]);
-    setDocMeta(null);
-    setJobId(null);
-    setStage("idle");
-    setNotice(
-      `Sarvam Vision import done — ${added} new item${added === 1 ? "" : "s"} added, ${updated} updated.`
-    );
+    try {
+      const res = await clientImportProducts(
+        included.map((row) => ({
+          name: row.name.trim(),
+          unit: row.unit,
+          stock: Math.max(0, Number(row.stock) || 0),
+          price: Math.max(0, Number(row.price) || 0),
+        }))
+      );
+      await refresh();
+      setRows([]);
+      setDocMeta(null);
+      setJobId(null);
+      setStage("idle");
+      setNotice(
+        `${source} import done — ${res.added} new item${res.added === 1 ? "" : "s"} added, ${res.updated} updated.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not import these items.");
+      setStage("review");
+    }
   }
 
-  function adjustStock(productId: string, delta: number) {
-    update((s) => {
-      const p = s.products.find((x) => x.id === productId);
-      if (p) p.stock = Math.max(0, Math.round((p.stock + delta) * 1000) / 1000);
-      return s;
-    });
+  async function adjustStock(productId: string, delta: number) {
+    try {
+      await clientAdjustStock(productId, delta);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update stock.");
+    }
   }
 
   const includedCount = rows.filter((r) => r.include).length;
-  const busyWithDoc = stage === "uploading" || stage === "processing";
+  const busyWithDoc =
+    stage === "uploading" || stage === "processing" || stage === "scanning";
 
   return (
     <div className="space-y-3">
@@ -256,7 +316,7 @@ export function StockPanel() {
         <div className="relative w-full sm:w-64">
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search items, brands, aliases…"
             className="h-9 w-full rounded-full border-2 border-ink/15 bg-white pl-9 pr-3 text-[12.5px] font-medium text-ink outline-none placeholder:text-ink/35 focus:border-ink"
             aria-label="Search catalog"
@@ -289,9 +349,10 @@ export function StockPanel() {
               <h3 className="text-[14px] font-extrabold text-ink">
                 Snap rate list / supplier invoice
               </h3>
-              <p className="mt-0.5 max-w-[540px] text-[12px] leading-relaxed text-ink/55">
-                Sarvam Vision (Document AI) extracts item names, units and prices — even in Hindi
-                or regional scripts. You review every row before it touches your catalog.
+              <p className="mt-0.5 max-w-[560px] text-[12px] leading-relaxed text-ink/55">
+                Snap a rate list or supplier invoice with Sarvam Vision (Document AI), or scan a
+                product pack/price tag with Gemma 4 vision. You review every row before it touches
+                your catalog.
               </p>
             </div>
           </div>
@@ -313,6 +374,14 @@ export function StockPanel() {
             >
               <Icon name="upload" size={13} /> Upload image / PDF
             </button>
+            <button
+              type="button"
+              onClick={() => visionRef.current?.click()}
+              disabled={stage !== "idle" && stage !== "review"}
+              className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink border-dashed bg-cream px-3 py-1.5 text-[11.5px] font-bold text-ink transition-colors hover:bg-white disabled:opacity-45"
+            >
+              <Icon name="sparkle" size={13} /> Scan product photo
+            </button>
             <input
               ref={fileRef}
               type="file"
@@ -322,6 +391,17 @@ export function StockPanel() {
                 const file = e.target.files?.[0];
                 e.target.value = "";
                 if (file) startExtract(file);
+              }}
+            />
+            <input
+              ref={visionRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void startVision(file);
               }}
             />
           </div>
@@ -344,10 +424,14 @@ export function StockPanel() {
               <span className="typing-dot" style={{ animationDelay: "0.3s" }} />
               {stage === "uploading"
                 ? "Uploading to Sarvam Vision…"
+                : stage === "scanning"
+                ? "Gemma 4 reading the product photo…"
                 : `Sarvam Vision reading the document… attempt ${Math.max(1, attempt)}`}
             </div>
             <p className="mt-1 text-[11.5px] text-ink/45">
-              Usually takes 5–15 seconds. This job keeps running while you look around.
+              {stage === "scanning"
+                ? "Usually takes 2–5 seconds."
+                : "Usually takes 5–15 seconds. This job keeps running while you look around."}
             </p>
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-line">
               <div className="progress-stripe h-full w-full" />
@@ -486,6 +570,7 @@ export function StockPanel() {
         <div className="flex items-center justify-between gap-2 border-b border-ink/10 bg-cream/60 px-4 py-2.5">
           <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-ink/45">
             Catalog · {filtered.length} of {products.length} items
+            {aiBusy ? " · finding…" : aiResults ? " · AI ranked" : ""}
           </span>
           <span className="hidden items-center gap-1 text-[10.5px] font-semibold text-ink/35 sm:inline-flex">
             <Icon name="box" size={12} /> Low stock &amp; expiry flagged automatically

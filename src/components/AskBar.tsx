@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { clientAskStore, clientStt, clientTts } from "@/lib/client";
-import { getStoreState } from "@/lib/store-client";
+import { useStoreData } from "@/lib/store-context";
 import { useRecorder } from "@/lib/use-recorder";
 import { Icon } from "./icons";
 import { VoicePlayer } from "./VoicePlayer";
@@ -16,6 +16,8 @@ interface AnswerState {
 }
 
 export function AskBar() {
+  const { data } = useStoreData();
+  const storeSlug = data?.store.slug;
   const recorder = useRecorder();
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState<null | "thinking" | "speaking">(null);
@@ -29,16 +31,9 @@ export function AskBar() {
     setError(null);
     setBusy("thinking");
     try {
-      const fresh = getStoreState();
       const result = await clientAskStore({
         question: trimmed,
         detectedLang,
-        state: {
-          store: fresh.store,
-          products: fresh.products,
-          orders: fresh.orders,
-          khata: fresh.khata,
-        },
       });
       setAnswer({
         text: result.answer,
@@ -48,7 +43,7 @@ export function AskBar() {
       });
       setBusy("speaking");
       try {
-        const audio = await clientTts(result.answer, result.replyLang);
+        const audio = await clientTts(result.answer, result.replyLang, storeSlug);
         setAnswer((prev) => (prev ? { ...prev, audio } : prev));
         setAutoKey((k) => k + 1);
       } catch {
@@ -76,7 +71,7 @@ export function AskBar() {
       if (!blob || blob.size === 0) return;
       setBusy("thinking");
       try {
-        const stt = await clientStt(blob);
+        const stt = await clientStt(blob, undefined, storeSlug);
         const transcript = (stt.transcript ?? "").trim();
         if (!transcript) {
           setError("Kuch sunai nahi diya. Please try again.");
@@ -102,7 +97,7 @@ export function AskBar() {
       const res = await fetch("/demo/ask-1.mp3");
       if (!res.ok) throw new Error("Sample question is missing.");
       const blob = await res.blob();
-      const stt = await clientStt(blob);
+      const stt = await clientStt(blob, undefined, storeSlug);
       const transcript = (stt.transcript ?? "").trim();
       if (!transcript) throw new Error("Could not transcribe the sample question.");
       setQuestion(transcript);
