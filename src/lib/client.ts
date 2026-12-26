@@ -1,7 +1,11 @@
 "use client";
 
 import type { AskStoreOutput, KhataParseOutput } from "./assistant";
-import type { StoreSnapshotPayload } from "./store-types";
+import type {
+  AgentRunResult,
+  StockMovement,
+  StoreSnapshotPayload,
+} from "./store-types";
 import type {
   ChatMessage,
   KhataEntry,
@@ -90,6 +94,9 @@ export async function clientUpdateStore(
     whatsappNumber: string | null;
     whatsappPhoneNumberId: string | null;
     whatsappNotifyNumber: string | null;
+    whatsappAccessToken: string | null;
+    whatsappAppSecret: string | null;
+    rotateVoiceAgentToken: boolean;
     resetDemo: boolean;
   }>
 ): Promise<StoreSnapshotPayload> {
@@ -124,14 +131,69 @@ export async function clientUpdateOrderStatus(
 
 export async function clientAdjustStock(
   productId: string,
-  delta: number
+  delta: number,
+  opts?: { reason?: string; source?: string }
 ): Promise<{ product: Product }> {
   const res = await fetch(`/api/products/${encodeURIComponent(productId)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ stockDelta: delta }),
+    body: JSON.stringify({ stockDelta: delta, reason: opts?.reason, source: opts?.source }),
   });
   return parseJson<{ product: Product }>(res);
+}
+
+export async function clientCreateProduct(input: {
+  name: string;
+  aliases?: string[];
+  unit: string;
+  price: number;
+  stock: number;
+  lowStockAt?: number;
+  category?: string;
+  expiry?: string;
+  barcode?: string;
+}): Promise<{ product: Product }> {
+  const res = await fetch("/api/products", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return parseJson<{ product: Product }>(res);
+}
+
+export async function clientUpdateProduct(
+  productId: string,
+  patch: Partial<{
+    name: string;
+    aliases: string[];
+    unit: string;
+    lowStockAt: number;
+    barcode: string | null;
+    stock: number;
+    stockDelta: number;
+    price: number;
+    category: string;
+    expiry: string | null;
+    reason: string;
+    source: string;
+  }>
+): Promise<{ product: Product }> {
+  const res = await fetch(`/api/products/${encodeURIComponent(productId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  return parseJson<{ product: Product }>(res);
+}
+
+export async function clientDeleteProduct(productId: string): Promise<{ deleted: string }> {
+  const res = await fetch(`/api/products/${encodeURIComponent(productId)}`, { method: "DELETE" });
+  return parseJson<{ deleted: string }>(res);
+}
+
+export async function clientStockMovements(limit = 40): Promise<{ movements: StockMovement[] }> {
+  const res = await fetch(`/api/products/movements?limit=${limit}`, { cache: "no-store" });
+  return parseJson<{ movements: StockMovement[] }>(res);
 }
 
 export interface ProductImportRow {
@@ -329,6 +391,38 @@ export async function clientWhatsAppSimulate(payload: {
     body: JSON.stringify(payload),
   });
   return parseJson(res);
+}
+
+export async function clientVoiceAgentSimulate(payload: {
+  message: string;
+  phone?: string;
+  name?: string;
+}): Promise<{
+  ok: true;
+  reply: string;
+  replyLang: LangCode;
+  action: string;
+  suggestions: string[];
+  order?: Order;
+}> {
+  const res = await fetch("/api/voice-agents/simulate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseJson(res);
+}
+
+export async function clientRunAgent(payload: {
+  task: string;
+  prompt?: string;
+}): Promise<AgentRunResult & { ok: true }> {
+  const res = await fetch("/api/agents/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return parseJson<AgentRunResult & { ok: true }>(res);
 }
 
 /* ------------------------------------------------------------------ */

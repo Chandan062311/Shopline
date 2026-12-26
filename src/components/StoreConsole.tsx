@@ -8,6 +8,7 @@ import { LANGS } from "@/lib/language";
 import { useStoreData } from "@/lib/store-context";
 import type { LangCode } from "@/lib/types";
 import { AskBar } from "./AskBar";
+import { AgentsPanel } from "./AgentsPanel";
 import { CustomerChat } from "./CustomerChat";
 import { Icon, type IconName } from "./icons";
 import { KhataPanel } from "./KhataPanel";
@@ -16,14 +17,15 @@ import { RestockPanel } from "./RestockPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { StockPanel } from "./StockPanel";
 
-type Tab = "orders" | "khata" | "stock" | "restock" | "settings";
+type Tab = "orders" | "khata" | "stock" | "restock" | "agents" | "settings";
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "orders", label: "Orders", icon: "receipt" },
   { id: "khata", label: "Khata", icon: "wallet" },
   { id: "stock", label: "Stock", icon: "box" },
   { id: "restock", label: "Restock", icon: "truck" },
-  { id: "settings", label: "Settings", icon: "gear" },
+  { id: "agents", label: "Agents", icon: "sparkle" },
+  { id: "settings", label: "Channels", icon: "gear" },
 ];
 
 const SARVAM_CHIPS = [
@@ -34,6 +36,7 @@ const SARVAM_CHIPS = [
   "Sarvam Vision",
   "EmbeddingGemma 2",
   "Gemma 4",
+  "Voice Agents",
   "Translate",
 ];
 
@@ -144,6 +147,7 @@ export function StoreConsole() {
     khata: balances.length || null,
     stock: lowStock.length || null,
     restock: lowStock.length || null,
+    agents: null,
     settings: null,
   };
 
@@ -273,8 +277,8 @@ export function StoreConsole() {
                   <Icon name="phone" size={14} />
                 </span>
                 <div>
-                  <div className="text-[12px] font-extrabold text-paper">Customer line</div>
-                  <div className="text-[10px] text-paper/50">Voice notes → structured orders</div>
+                  <div className="text-[12px] font-extrabold text-paper">Test customer window</div>
+                  <div className="text-[10px] text-paper/50">Try voice orders on this device</div>
                 </div>
               </div>
               <div className="mt-2.5 flex gap-1.5">
@@ -283,14 +287,14 @@ export function StoreConsole() {
                   onClick={() => setChatOpen(true)}
                   className="flex-1 rounded-full border-2 border-ink bg-mustard px-2 py-1.5 text-[11px] font-extrabold text-ink transition-colors hover:bg-[#f6cd67]"
                 >
-                  Open phone
+                  Open test window
                 </button>
                 <Link
                   href={`/s/${state.store.slug}`}
                   target="_blank"
                   className="grid h-8 w-8 place-items-center rounded-full border border-white/25 text-paper/75 transition-colors hover:bg-white/10 hover:text-paper"
-                  title="Open customer chat in new tab"
-                  aria-label="Open customer chat in new tab"
+                  title="Open customer link in new tab"
+                  aria-label="Open customer link in new tab"
                 >
                   <Icon name="arrow" size={14} />
                 </Link>
@@ -372,6 +376,80 @@ export function StoreConsole() {
             </div>
           )}
 
+          {!isDemo && state.products.length === 0 && (
+            <section className="rounded-2xl border-2 border-ink bg-white p-4 shadow-[4px_4px_0_0_var(--ink)]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-clay">
+                    Set up your shop
+                  </p>
+                  <h2 className="mt-0.5 text-[16px] font-extrabold tracking-tight text-ink">
+                    3 quick steps to start taking orders
+                  </h2>
+                </div>
+                <span className="rounded-full border border-ink/15 bg-cream px-2.5 py-1 text-[10.5px] font-bold text-ink/50">
+                  New store
+                </span>
+              </div>
+              <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                <button
+                  type="button"
+                  onClick={() => setTab("stock")}
+                  className="rounded-xl border-2 border-ink/10 bg-cream/60 p-3 text-left transition-colors hover:border-ink"
+                >
+                  <div className="text-[11px] font-extrabold text-clay">Step 1</div>
+                  <div className="mt-0.5 text-[13px] font-extrabold text-ink">Add your products</div>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-ink/55">
+                    Scan a rate list, scan a barcode/QR, or add items manually.
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("settings")}
+                  className="rounded-xl border-2 border-ink/10 bg-cream/60 p-3 text-left transition-colors hover:border-ink"
+                >
+                  <div className="text-[11px] font-extrabold text-clay">Step 2</div>
+                  <div className="mt-0.5 text-[13px] font-extrabold text-ink">Connect WhatsApp &amp; calls</div>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-ink/55">
+                    Take customer orders on WhatsApp and phone calls.
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChatOpen(true)}
+                  className="rounded-xl border-2 border-ink/10 bg-cream/60 p-3 text-left transition-colors hover:border-ink"
+                >
+                  <div className="text-[11px] font-extrabold text-clay">Step 3</div>
+                  <div className="mt-0.5 text-[13px] font-extrabold text-ink">Try the test window</div>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-ink/55">
+                    Send a voice note on this device and watch the order land.
+                  </p>
+                </button>
+              </div>
+            </section>
+          )}
+
+          {!isDemo && state.products.length > 0 && !state.whatsappConfigured && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-ink/15 bg-[#FDF1CC]/70 px-3.5 py-2.5">
+              <div className="flex flex-wrap items-center gap-2 text-[12px] font-bold text-ink">
+                <span className="rounded-full border border-ink/20 bg-white px-2 py-0.5 text-[9.5px] font-extrabold uppercase tracking-wide text-clay">
+                  Channels
+                </span>
+                <span>
+                  WhatsApp isn&apos;t connected yet — connect it so customers can order by WhatsApp
+                  or phone call.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab("settings")}
+                className="inline-flex items-center gap-1 rounded-full border-2 border-ink bg-ink px-3 py-1.5 text-[11.5px] font-extrabold text-paper"
+              >
+                Connect channels <Icon name="arrow" size={12} />
+              </button>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-[10.5px] font-extrabold uppercase tracking-[0.18em] text-clay">
@@ -390,7 +468,7 @@ export function StoreConsole() {
                 onClick={() => setChatOpen(true)}
                 className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-ink px-3 py-1.5 text-[11.5px] font-bold text-paper"
               >
-                <Icon name="phone" size={13} /> Customer line
+                <Icon name="phone" size={13} /> Test window
               </button>
             </div>
           </div>
@@ -430,7 +508,7 @@ export function StoreConsole() {
           </div>
 
           {/* Mobile tabs */}
-          <nav className="no-scrollbar flex gap-1.5 overflow-x-auto rounded-2xl border-2 border-ink/10 bg-white p-1.5 lg:hidden">
+          <nav className="no-scrollbar sticky top-0 z-30 flex gap-1.5 overflow-x-auto rounded-2xl border-2 border-ink/10 bg-white/95 p-1.5 shadow-[0_4px_12px_rgba(21,32,25,0.08)] backdrop-blur lg:hidden">
             {TABS.map((t) => {
               const active = tab === t.id;
               return (
@@ -456,6 +534,7 @@ export function StoreConsole() {
             {tab === "khata" && <KhataPanel />}
             {tab === "stock" && <StockPanel />}
             {tab === "restock" && <RestockPanel />}
+            {tab === "agents" && <AgentsPanel />}
             {tab === "settings" && <SettingsPanel />}
           </div>
         </main>
@@ -468,8 +547,8 @@ export function StoreConsole() {
                 <Icon name="phone" size={14} />
               </span>
               <div>
-                <div className="text-[13px] font-extrabold leading-tight text-ink">Customer line</div>
-                <div className="text-[10px] font-medium text-ink/45">What your customer sees</div>
+                <div className="text-[13px] font-extrabold leading-tight text-ink">Test customer window</div>
+                <div className="text-[10px] font-medium text-ink/45">Try voice orders on this device</div>
               </div>
             </div>
             <Link
@@ -477,7 +556,7 @@ export function StoreConsole() {
               target="_blank"
               className="text-[11px] font-bold text-clay underline decoration-dotted underline-offset-2 hover:text-ink"
             >
-              Open in new tab
+              Open customer link
             </Link>
           </div>
           <div className="min-h-0 flex-1">
@@ -492,7 +571,7 @@ export function StoreConsole() {
           className="fixed inset-0 z-50 flex justify-end bg-ink/45 p-3 backdrop-blur-sm sm:p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Customer line"
+          aria-label="Test customer window"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setChatOpen(false);
           }}
@@ -500,13 +579,13 @@ export function StoreConsole() {
           <div className="flex h-full w-full max-w-[420px] flex-col">
             <div className="mb-2 flex items-center justify-between rounded-full border-2 border-ink bg-white px-3 py-1.5 shadow-[2px_2px_0_0_var(--ink)]">
               <span className="flex items-center gap-1.5 text-[12px] font-extrabold text-ink">
-                <Icon name="phone" size={13} /> Customer line
+                <Icon name="phone" size={13} /> Test customer window
               </span>
               <button
                 type="button"
                 onClick={() => setChatOpen(false)}
                 className="grid h-6 w-6 place-items-center rounded-full border border-ink/20 text-ink/60 hover:border-ink hover:text-ink"
-                aria-label="Close customer line"
+                aria-label="Close test customer window"
               >
                 ×
               </button>

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { hashPassword } from "./auth";
 import type { AuthStore, AuthUser } from "./auth";
+import { decryptSecret, encryptSecret, generateOpaqueToken } from "./crypto";
 import { newId, q, q1, toDateOnly, toMillis } from "./db";
 import { createSeedState } from "./seed";
 import type {
@@ -29,6 +30,9 @@ interface StoreRow {
   whatsapp_number: string | null;
   whatsapp_phone_number_id: string | null;
   whatsapp_notify_number: string | null;
+  whatsapp_access_token_enc?: string | null;
+  whatsapp_app_secret_enc?: string | null;
+  voice_agent_token?: string | null;
   created_at: unknown;
   updated_at?: unknown;
 }
@@ -44,6 +48,7 @@ interface ProductRow {
   low_stock_at: unknown;
   category: string;
   expiry: unknown;
+  barcode?: string | null;
   embedding?: unknown;
 }
 
@@ -136,6 +141,9 @@ export function mapStore(row: StoreRow): AuthStore {
     whatsappNumber: row.whatsapp_number || null,
     whatsappPhoneNumberId: row.whatsapp_phone_number_id || null,
     whatsappNotifyNumber: row.whatsapp_notify_number || null,
+    whatsappAccessTokenSet: Boolean(row.whatsapp_access_token_enc),
+    whatsappAppSecretSet: Boolean(row.whatsapp_app_secret_enc),
+    voiceAgentToken: row.voice_agent_token || null,
   };
 }
 
@@ -150,6 +158,7 @@ export function mapProduct(row: ProductRow): Product {
     lowStockAt: Number(row.low_stock_at) || 1,
     category: row.category || "General",
     expiry: toDateOnly(row.expiry),
+    barcode: row.barcode || undefined,
   };
 }
 
@@ -216,7 +225,7 @@ function mapConversationRow(row: ConversationRow) {
   };
 }
 
-type ConversationChannel = "web" | "whatsapp";
+type ConversationChannel = "web" | "whatsapp" | "call";
 
 export function mapMessage(row: MessageRow): ChatMessage {
   return {
@@ -286,24 +295,104 @@ async function uniqueSlug(base: string): Promise<string> {
 }
 
 export async function getStoreSnapshot(store: AuthStore): Promise<StoreSnapshot> {
+  let effective = store;
+  if (!effective.voiceAgentToken) {
+    const token = await ensureVoiceAgentToken(store.id);
+    effective = { ...effective, voiceAgentToken: token };
+  }
   const productRows = await q<ProductRow>(
     `select * from products where store_id = $1 order by created_at asc, name asc`,
-    [store.id]
+    [effective.id]
   );
   const orderRows = await q<OrderRow>(
     `select * from orders where store_id = $1 order by created_at desc limit 500`,
-    [store.id]
+    [effective.id]
   );
   const khataRows = await q<KhataRow>(
     `select * from khata where store_id = $1 order by created_at desc limit 500`,
-    [store.id]
+    [effective.id]
   );
   return {
-    store,
+    store: effective,
     products: productRows.map(mapProduct),
     orders: orderRows.map(mapOrder),
     khata: khataRows.map(mapKhata),
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* Store channels — WhatsApp secrets & Voice Agents token              */
+/* ------------------------------------------------------------------ */
+
+export async function ensureVoiceAgentToken(storeId: string): Promise<string> {
+  const existing = await q1<{ voice_agent_token: string | null }>(
+    `select voice_agent_token from stores where id = $1`,
+    [storeId]
+  );
+  if (existing?.voice_agent_token) return existing.voice_agent_token;
+  const token = generateOpaqueToken("va_");
+  await q(
+    `update stores set voice_agent_token = $1, updated_at = now()
+     where id = $2 and voice_agent_token is null`,
+    [token, storeId]
+  );
+  const row = await q1<{ voice_agent_token: string | null }>(
+    `select voice_agent_token from stores where id = $1`,
+    [storeId]
+  );
+  return row?.voice_agent_token || token;
+}
+
+export async function rotateVoiceAgentToken(storeId: string): Promise<string> {
+  const token = generateOpaqueToken("va_");
+  await q(`update stores set voice_agent_token = $1, updated_at = now() where id = $2`, [
+    token,
+    storeId,
+  ]);
+  return token;
+}
+
+export async function getStoreByVoiceAgentToken(token: string): Promise<AuthStore | null> {
+  if (!token || token.length < 10) return null;
+  const row = await q1<StoreRow>(`select * from stores where voice_agent_token = $1`, [token]);
+  return row ? mapStore(row) : null;
+}
+
+export async function getStoreWhatsAppSecrets(storeId: string): Promise<{
+  accessToken: string | null;
+  appSecret: string | null;
+}> {
+  const row = await q1<{
+    whatsapp_access_token_enc: string | null;
+    whatsapp_app_secret_enc: string | null;
+  }>(
+    `select whatsapp_access_token_enc, whatsapp_app_secret_enc from stores where id = $1`,
+    [storeId]
+  );
+  return {
+    accessToken: decryptSecret(row?.whatsapp_access_token_enc),
+    appSecret: decryptSecret(row?.whatsapp_app_secret_enc),
+  };
+}
+
+export async function updateStoreWhatsAppSecrets(
+  storeId: string,
+  patch: { accessToken?: string | null; appSecret?: string | null }
+): Promise<void> {
+  const sets: string[] = [];
+  const params: unknown[] = [storeId];
+  let idx = 2;
+  if (patch.accessToken !== undefined) {
+    sets.push(`whatsapp_access_token_enc = $${idx++}`);
+    params.push(patch.accessToken ? encryptSecret(patch.accessToken) : null);
+  }
+  if (patch.appSecret !== undefined) {
+    sets.push(`whatsapp_app_secret_enc = $${idx++}`);
+    params.push(patch.appSecret ? encryptSecret(patch.appSecret) : null);
+  }
+  if (sets.length === 0) return;
+  sets.push("updated_at = now()");
+  await q(`update stores set ${sets.join(", ")} where id = $1`, params);
 }
 
 export interface StoreSettingsPatch {
@@ -417,7 +506,7 @@ export async function createStore({
   name,
   slug,
   ownerLang = "hi-IN",
-  seed = "catalog",
+  seed = "empty",
 }: {
   userId?: string;
   name: string;
@@ -430,9 +519,16 @@ export async function createStore({
   const collision = await q1(`select 1 from stores where slug = $1`, [finalSlug]);
   const storeSlug = slug && collision ? await uniqueSlug(finalSlug) : finalSlug;
   const row = await q1<StoreRow>(
-    `insert into stores (id, slug, name, owner_lang, next_order_no)
-     values ($1,$2,$3,$4,$5) returning *`,
-    [id, storeSlug, name.trim() || "My Kirana Store", ownerLang, seed === "demo" ? 1044 : 1000]
+    `insert into stores (id, slug, name, owner_lang, next_order_no, voice_agent_token)
+     values ($1,$2,$3,$4,$5,$6) returning *`,
+    [
+      id,
+      storeSlug,
+      name.trim() || "My Kirana Store",
+      ownerLang,
+      seed === "demo" ? 1044 : 1000,
+      generateOpaqueToken("va_"),
+    ]
   );
   if (!row) throw new Error("Could not create store");
   if (userId) {
@@ -477,7 +573,7 @@ export async function createUserWithStore({
   name,
   password,
   storeName,
-  seed = "catalog",
+  seed = "empty",
 }: {
   email: string;
   name: string;
@@ -519,10 +615,10 @@ export async function ensureDemoStore(): Promise<{ user: AuthUser; store: AuthSt
   if (!storeRow) {
     const storeId = newId("st_");
     await q(
-      `insert into stores (id, slug, name, owner_lang, next_order_no)
-       values ($1,'demo','Sharma Kirana Store','hi-IN',1044)
+      `insert into stores (id, slug, name, owner_lang, next_order_no, voice_agent_token)
+       values ($1,'demo','Sharma Kirana Store','hi-IN',1044,$2)
        on conflict (slug) do nothing`,
-      [storeId]
+      [storeId, generateOpaqueToken("va_")]
     );
     storeRow = await q1<StoreRow>(`select * from stores where slug = 'demo'`);
     if (storeRow) {
@@ -559,17 +655,92 @@ export async function listProducts(storeId: string): Promise<Product[]> {
   return rows.map(mapProduct);
 }
 
+export interface StockMovement {
+  id: string;
+  productId: string;
+  productName: string;
+  delta: number;
+  reason: string;
+  source: string;
+  createdAt: number;
+}
+
+export async function recordStockMovement(
+  storeId: string,
+  productId: string,
+  delta: number,
+  reason = "adjustment",
+  source = "console"
+): Promise<void> {
+  if (!delta) return;
+  await q(
+    `insert into stock_movements (id, store_id, product_id, delta, reason, source)
+     values ($1,$2,$3,$4,$5,$6)`,
+    [newId("sm_"), storeId, productId, delta, reason.slice(0, 80), source.slice(0, 40)]
+  );
+}
+
+export async function getStockMovements(storeId: string, limit = 60): Promise<StockMovement[]> {
+  const rows = await q<{
+    id: string;
+    product_id: string;
+    product_name: string | null;
+    delta: unknown;
+    reason: string;
+    source: string;
+    created_at: unknown;
+  }>(
+    `select m.id, m.product_id, p.name as product_name, m.delta, m.reason, m.source, m.created_at
+     from stock_movements m
+     left join products p on p.id = m.product_id
+     where m.store_id = $1
+     order by m.created_at desc
+     limit $2`,
+    [storeId, Math.min(200, limit)]
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    productId: r.product_id,
+    productName: r.product_name || "Deleted item",
+    delta: Number(r.delta) || 0,
+    reason: r.reason,
+    source: r.source,
+    createdAt: toMillis(r.created_at),
+  }));
+}
+
+export async function getProduct(storeId: string, productId: string): Promise<Product | null> {
+  const row = await q1<ProductRow>(
+    `select * from products where store_id = $1 and id = $2`,
+    [storeId, productId]
+  );
+  return row ? mapProduct(row) : null;
+}
+
 export async function adjustProductStock(
   storeId: string,
   productId: string,
-  delta: number
+  delta: number,
+  opts?: { reason?: string; source?: string }
 ): Promise<Product | null> {
+  const before = await getProduct(storeId, productId);
+  if (!before) return null;
   const row = await q1<ProductRow>(
     `update products set stock = greatest(0, stock + $3), updated_at = now()
      where store_id = $1 and id = $2 returning *`,
     [storeId, productId, delta]
   );
-  return row ? mapProduct(row) : null;
+  if (!row) return null;
+  const updated = mapProduct(row);
+  const actual = Math.round((updated.stock - before.stock) * 1000) / 1000;
+  await recordStockMovement(
+    storeId,
+    productId,
+    actual,
+    opts?.reason || (delta >= 0 ? "stock_in" : "stock_out"),
+    opts?.source || "console"
+  );
+  return updated;
 }
 
 export interface NewProductInput {
@@ -581,12 +752,13 @@ export interface NewProductInput {
   lowStockAt: number;
   category: string;
   expiry?: string;
+  barcode?: string;
 }
 
 export async function insertProduct(storeId: string, input: NewProductInput): Promise<Product> {
   const row = await q1<ProductRow>(
-    `insert into products (id, store_id, name, aliases, unit, price, stock, low_stock_at, category, expiry)
-     values ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10) returning *`,
+    `insert into products (id, store_id, name, aliases, unit, price, stock, low_stock_at, category, expiry, barcode)
+     values ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11) returning *`,
     [
       newId("pr_"),
       storeId,
@@ -598,20 +770,60 @@ export async function insertProduct(storeId: string, input: NewProductInput): Pr
       input.lowStockAt,
       input.category,
       input.expiry || null,
+      input.barcode || null,
     ]
   );
   if (!row) throw new Error("Could not add product");
-  return mapProduct(row);
+  const product = mapProduct(row);
+  if (input.stock > 0) {
+    await recordStockMovement(storeId, product.id, input.stock, "initial_stock", "catalog");
+  }
+  return product;
 }
 
 export async function updateProductFields(
   storeId: string,
   productId: string,
-  patch: { price?: number; stockDelta?: number; stock?: number; category?: string; expiry?: string | null }
+  patch: {
+    name?: string;
+    aliases?: string[];
+    unit?: string;
+    lowStockAt?: number;
+    barcode?: string | null;
+    price?: number;
+    stockDelta?: number;
+    stock?: number;
+    category?: string;
+    expiry?: string | null;
+    movementReason?: string;
+    movementSource?: string;
+  }
 ): Promise<Product | null> {
+  const before = await getProduct(storeId, productId);
+  if (!before) return null;
   const sets: string[] = [];
   const params: unknown[] = [storeId, productId];
   let idx = 3;
+  if (patch.name !== undefined) {
+    sets.push(`name = $${idx++}`);
+    params.push(patch.name);
+  }
+  if (patch.aliases !== undefined) {
+    sets.push(`aliases = $${idx++}::jsonb`);
+    params.push(JSON.stringify(patch.aliases));
+  }
+  if (patch.unit !== undefined) {
+    sets.push(`unit = $${idx++}`);
+    params.push(patch.unit);
+  }
+  if (patch.lowStockAt !== undefined) {
+    sets.push(`low_stock_at = $${idx++}`);
+    params.push(patch.lowStockAt);
+  }
+  if (patch.barcode !== undefined) {
+    sets.push(`barcode = $${idx++}`);
+    params.push(patch.barcode);
+  }
   if (patch.price !== undefined) {
     sets.push(`price = $${idx++}`);
     params.push(patch.price);
@@ -631,16 +843,39 @@ export async function updateProductFields(
     sets.push(`expiry = $${idx++}`);
     params.push(patch.expiry);
   }
-  if (sets.length === 0) {
-    const row = await q1<ProductRow>(`select * from products where store_id=$1 and id=$2`, [storeId, productId]);
-    return row ? mapProduct(row) : null;
-  }
-  sets.push("updated_at = now()", "embedding = null");
+  if (sets.length === 0) return before;
+  sets.push("updated_at = now()");
+  const contentChanged =
+    patch.name !== undefined ||
+    patch.aliases !== undefined ||
+    patch.unit !== undefined ||
+    patch.category !== undefined;
+  if (contentChanged) sets.push("embedding = null");
   const row = await q1<ProductRow>(
     `update products set ${sets.join(", ")} where store_id = $1 and id = $2 returning *`,
     params
   );
-  return row ? mapProduct(row) : null;
+  if (!row) return null;
+  const updated = mapProduct(row);
+  const stockDelta = Math.round((updated.stock - before.stock) * 1000) / 1000;
+  if (stockDelta !== 0) {
+    await recordStockMovement(
+      storeId,
+      productId,
+      stockDelta,
+      patch.movementReason || (stockDelta > 0 ? "stock_in" : "stock_out"),
+      patch.movementSource || "console"
+    );
+  }
+  return updated;
+}
+
+export async function deleteProduct(storeId: string, productId: string): Promise<boolean> {
+  const rows = await q<{ id: string }>(
+    `delete from products where store_id = $1 and id = $2 returning id`,
+    [storeId, productId]
+  );
+  return rows.length > 0;
 }
 
 export async function clearProductEmbedding(storeId: string, productId: string): Promise<void> {

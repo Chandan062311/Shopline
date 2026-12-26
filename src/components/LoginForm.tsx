@@ -268,8 +268,8 @@ export function LoginForm({ initialMode }: { initialMode: Mode }) {
                 </button>
                 {mode === "signup" && (
                   <p className="text-center text-[11px] text-ink/45">
-                    Starts with a 32-item starter catalog. Your own customer line link is ready
-                    right after signup.
+                    Starts clean with your own catalog — add products from the Stock tab right after
+                    signup. Your customer link is ready immediately.
                   </p>
                 )}
               </form>
@@ -277,16 +277,16 @@ export function LoginForm({ initialMode }: { initialMode: Mode }) {
 
           <div className="mt-4 rounded-[22px] border-2 border-ink/15 bg-white/70 p-4 text-center">
             <p className="text-[12px] font-semibold text-ink/55">
-              Just looking around? Explore the seeded demo store first, no signup needed.
+              Just looking around? Preview the shared sample shop first, no signup needed.
             </p>
             <Link
               href="/demo"
               className="mt-2 inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-mustard px-4 py-2 text-[12.5px] font-extrabold text-ink shadow-[2px_2px_0_0_var(--ink)] transition-colors hover:bg-[#f6cd67]"
             >
-              Open live demo store <Icon name="arrow" size={14} />
+              Preview sample shop <Icon name="arrow" size={14} />
             </Link>
             <p className="mt-2 text-[11px] text-ink/40">
-              The demo store is shared and resettable from Settings.
+              The sample shop is shared and resettable from Settings.
             </p>
           </div>
 
@@ -296,7 +296,7 @@ export function LoginForm({ initialMode }: { initialMode: Mode }) {
             </Link>{" "}
             ·{" "}
             <Link href="/chat" className="underline decoration-dotted underline-offset-2 hover:text-ink">
-              Customer line demo
+              Customer test line
             </Link>
           </p>
         </div>

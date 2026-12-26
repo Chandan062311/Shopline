@@ -54,7 +54,7 @@ Built for the **Sarvam AI Year-End Hackathon** — Open Initiative track.
 >
 > Desktop shows the **shop console + live customer line side by side**. On smaller screens, the customer line opens from the **Customer line** button.
 >
-> No microphone? Every demo step has a **sample voice note** — or type in any language. **Settings → Reset demo data** restores the seeded demo store.
+> No microphone? Every demo step has a **sample voice note** — or type in any language. **Channels → Reset demo data** restores the seeded demo store.
 
 ### 60-second demo path
 
@@ -76,13 +76,18 @@ Built for the **Sarvam AI Year-End Hackathon** — Open Initiative track.
 - **Voice notes → structured orders** — customers speak in Hindi, English, Hinglish or regional languages; ambiguity becomes a spoken clarification; orders confirm by voice and land on the dashboard with prices and stock checked.
 - **Shop accounts + multi-device store** — create your store, sign in from any device, and keep orders, khata and stock in sync on a real server-backed store.
 - **Shareable customer line** — every shop gets its own customer link; customers order from the browser or WhatsApp without installing an app.
-- **WhatsApp ordering** — customers send voice notes or text on WhatsApp; Shopline replies in their language, logs orders with a WhatsApp badge, and can notify the shop owner. A built-in simulator in Settings lets you try the flow before connecting Meta credentials.
+- **WhatsApp ordering** — customers send voice notes or text on WhatsApp; Shopline replies in their language, logs orders with a WhatsApp badge, and can notify the shop owner. A built-in simulator in Channels lets you try the flow before connecting Meta credentials.
 - **Ask your store** — the shopkeeper can ask questions by voice and hear answers from live orders, revenue, khata, stock and expiry.
 - **Khata with voice reminders** — add udhaar/payment entries by voice, hear the new balance, generate a polite voice reminder in the customer's language.
 - **Rate list → catalog** — snap a printed or handwritten rate list or supplier bill; review extracted rows; import new items and price updates. Or scan a single product pack/price tag with Gemma 4 vision.
+- **Stock QR scanner & movement log** — print QR labels for products, scan with your phone camera to check stock in/out or set an exact count; every adjustment is logged with source and reason. Add, edit or delete products from the catalog, with barcode support.
+- **Per-shop WhatsApp setup** — each shopkeeper connects their own WhatsApp Business number from Channels: webhook URL, verify token, access token, phone number ID, app secret and owner alerts. Credentials are encrypted at rest; a built-in WhatsApp simulator lets you test before connecting Meta.
+- **Phone orders with Sarvam Voice Agents** — a shop-scoped tool and copyable agent instruction let a Sarvam Voice Agents (Samvaad) phone agent take order calls and send them into the same console with a Phone call badge.
+- **Shopline Agents (Cowork-style)** — daily shop brief, order triage, khata recovery and restock planning: agents read live store data, show each tool step, draft actions for approval, speak the brief, and export a Cowork handoff brief.
+- **Mobile-first console** — sticky tabs, big touch targets, one-tap Call/WhatsApp buttons on customer orders and a clearly labelled **Test customer window** for trying voice orders on the shopkeeper's own device.
 - **Smart product search** — semantic search and import matching with EmbeddingGemma 2, so local names and paraphrased items still find the right product.
 - **Restock & expiry** — low-stock and expiring-soon signals, supplier order draft and translation in one tap.
-- **Live order book** — today's orders, revenue, outstanding udhaar, status pipeline (New → Packing → Out for delivery → Delivered), new-order toast, stock adjustments.
+- **Live order book** — today's orders, revenue, outstanding udhaar, status pipeline (New → Packing → Out for delivery → Delivered), new-order toast, stock adjustments, channel badges and Call/WhatsApp shortcuts.
 
 ---
 
@@ -98,6 +103,7 @@ Built for the **Sarvam AI Year-End Hackathon** — Open Initiative track.
 | **Bulbul v4 Flash** — text to speech | Speaks clarifications, confirmations, receipts, answers, khata confirmations and reminders in the customer's language |
 | **Sarvam Vision** — Document AI | Reads rate lists and supplier invoices into structured items, units and prices for review before import |
 | **Mayura / Sarvam Translate** | Bridges languages: Tamil orders get Hindi shop notes, supplier orders are translated, reminders and questions localise |
+| **Sarvam Voice Agents (Samvaad)** | A phone agent can call the shop's order tool on each turn so callers place orders by voice; the same pipeline saves them with a Phone call badge |
 
 Every experience in Shopline is powered by live Sarvam API calls — nothing is mocked. The Sarvam API key stays server-side.
 
@@ -138,9 +144,10 @@ flowchart LR
 ## Tech & demo notes
 
 - **Stack:** Next.js 16, React 19, TypeScript, Tailwind CSS 4, Postgres (Neon), deployed on Vercel.
-- **Demo data:** a fictional shop (`Sharma Kirana Store`) is seeded with a realistic kirana catalog, sample orders and khata. The console lets you rename the store, switch its language and connect WhatsApp; **Settings → Reset demo data** restores the seed.
-- **Store data:** shopkeeper accounts and store data live on a server-backed Postgres database, so orders, khata, stock and customer chats persist and sync across devices. New accounts start with a starter catalog.
-- **Channels:** each store has a shareable customer line link. WhatsApp ordering uses the Meta Cloud API webhook; access credentials stay server-side, and a simulator in Settings lets you test the full WhatsApp flow without them.
+- **Demo data:** a fictional shop (`Sharma Kirana Store`) is seeded with a realistic kirana catalog, sample orders and khata. The console lets you rename the store, switch its language and connect WhatsApp; **Channels → Reset demo data** restores the seed.
+- **Store data:** shopkeeper accounts and store data live on a server-backed Postgres database, so orders, khata, stock and customer chats persist and sync across devices. New accounts start clean with an empty catalog and a 3-step setup checklist (add products, connect channels, try the test window).
+- **Channels:** customers order on the shop's **WhatsApp** number or **phone line** (Voice Agents); the shareable customer link and the console's **Test customer window** are for web fallback/testing. WhatsApp credentials are entered per shop in Channels and encrypted at rest; a simulator works before Meta credentials are connected. The phone window in the console is intentionally a test window on the shopkeeper's own device.
+- **Stock:** products support barcodes, printable QR labels and a camera/manual QR scanner. Stock changes from QR scans, quick adjustments and product edits are recorded in a stock activity log with reason and source.
 
 ---
 

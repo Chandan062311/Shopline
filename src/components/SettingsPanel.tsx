@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   clientResetDemo,
   clientUpdateStore,
+  clientVoiceAgentSimulate,
   clientWhatsAppSimulate,
 } from "@/lib/client";
 import { LANGS } from "@/lib/language";
@@ -13,40 +14,55 @@ import { useStoreData } from "@/lib/store-context";
 import type { LangCode } from "@/lib/types";
 import { Icon } from "./icons";
 
-const WA_SAMPLES = [
-  "2 kg atta aur doodh bhej do",
-  "500ml wala",
-  "haan bhej do",
-];
+const WA_SAMPLES = ["2 kg atta aur doodh bhej do", "500ml wala", "haan bhej do"];
+const CALL_SAMPLES = ["1 kg cheeni bhej do", "haan bhej do"];
+
+interface SimResult {
+  reply: string;
+  action: string;
+  orderCode?: string;
+  orderTotal?: number;
+  suggestions?: string[];
+}
 
 export function SettingsPanel() {
   const router = useRouter();
   const { data: state, refresh } = useStoreData();
+
   const [name, setName] = useState(state?.store.name ?? "");
   const [savingProfile, setSavingProfile] = useState(false);
-  const [waPhoneId, setWaPhoneId] = useState(state?.store.whatsappPhoneNumberId ?? "");
-  const [waNotify, setWaNotify] = useState(state?.store.whatsappNotifyNumber ?? "");
-  const [savingWa, setSavingWa] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
+  const [waPhoneId, setWaPhoneId] = useState(state?.store.whatsappPhoneNumberId ?? "");
+  const [waNotify, setWaNotify] = useState(state?.store.whatsappNotifyNumber ?? "");
+  const [waAccessToken, setWaAccessToken] = useState("");
+  const [waAppSecret, setWaAppSecret] = useState("");
+  const [savingWa, setSavingWa] = useState(false);
+
   const [simInput, setSimInput] = useState("");
   const [simBusy, setSimBusy] = useState(false);
-  const [simResult, setSimResult] = useState<{
-    reply: string;
-    action: string;
-    orderCode?: string;
-    orderTotal?: number;
-    suggestions?: string[];
-  } | null>(null);
+  const [simResult, setSimResult] = useState<SimResult | null>(null);
   const [simError, setSimError] = useState<string | null>(null);
+
+  const [callInput, setCallInput] = useState("");
+  const [callBusy, setCallBusy] = useState(false);
+  const [callResult, setCallResult] = useState<SimResult | null>(null);
+  const [callError, setCallError] = useState<string | null>(null);
+  const [rotating, setRotating] = useState(false);
 
   if (!state) return null;
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const customerLink = `${origin}/s/${state.store.slug}`;
   const webhookUrl = `${origin}/api/whatsapp/webhook`;
+  const verifyToken = state.whatsappWebhookVerifyToken || "";
+  const toolUrl = `${origin}/api/voice-agents/tool`;
+  const voiceToken = state.store.voiceAgentToken || "";
+  const isDemo = state.store.slug === "demo";
+
+  const agentPrompt = `You are the phone ordering assistant for ${state.store.name}. Understand the caller in their language. Confirm item names, quantities and total before placing the order. When you have the order details or need to answer, call the tool "place_shop_order" with { "from": caller's phone number, "message": caller's words }. Speak the tool's "reply" back word for word. If the reply asks a clarifying question, wait for the caller's answer and call the tool again with the same phone number. Never invent prices or items.`;
 
   async function copy(value: string, key: string) {
     try {
@@ -54,7 +70,7 @@ export function SettingsPanel() {
       setCopied(key);
       setTimeout(() => setCopied((c) => (c === key ? null : c)), 1800);
     } catch {
-      setError("Clipboard is blocked here — select and copy the link manually.");
+      setError("Clipboard is blocked here — select and copy manually.");
     }
   }
 
@@ -78,12 +94,17 @@ export function SettingsPanel() {
     setNotice(null);
     setSavingWa(true);
     try {
-      await clientUpdateStore({
+      const patch: Parameters<typeof clientUpdateStore>[0] = {
         whatsappPhoneNumberId: waPhoneId.trim() || null,
         whatsappNotifyNumber: waNotify.trim() || null,
-      });
+      };
+      if (waAccessToken.trim()) patch.whatsappAccessToken = waAccessToken.trim();
+      if (waAppSecret.trim()) patch.whatsappAppSecret = waAppSecret.trim();
+      await clientUpdateStore(patch);
       await refresh();
-      setNotice("WhatsApp settings saved.");
+      setWaAccessToken("");
+      setWaAppSecret("");
+      setNotice("WhatsApp settings saved for this shop.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save WhatsApp settings.");
     } finally {
@@ -121,6 +142,56 @@ export function SettingsPanel() {
     }
   }
 
+  async function runCallSim(text: string) {
+    const trimmed = text.trim();
+    if (!trimmed || callBusy) return;
+    setCallError(null);
+    setCallBusy(true);
+    try {
+      const res = await clientVoiceAgentSimulate({
+        message: trimmed,
+        phone: "919000000002",
+        name: "Call Customer",
+      });
+      setCallResult({
+        reply: res.reply,
+        action: res.action,
+        orderCode: res.order?.code,
+        orderTotal: res.order?.total,
+        suggestions: res.suggestions,
+      });
+      setCallInput("");
+      if (res.order) {
+        await refresh();
+        window.dispatchEvent(new CustomEvent("shopline:refresh"));
+      }
+    } catch (err) {
+      setCallError(err instanceof Error ? err.message : "Could not simulate the call.");
+    } finally {
+      setCallBusy(false);
+    }
+  }
+
+  async function rotateToken() {
+    if (
+      !window.confirm(
+        "Rotate the phone-agent token? Existing Voice Agents using the old token will stop working until updated."
+      )
+    )
+      return;
+    setRotating(true);
+    setError(null);
+    try {
+      await clientUpdateStore({ rotateVoiceAgentToken: true });
+      await refresh();
+      setNotice("New Voice Agents token generated. Update your agent tool header.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not rotate the token.");
+    } finally {
+      setRotating(false);
+    }
+  }
+
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
     router.replace("/login?mode=signin");
@@ -140,9 +211,9 @@ export function SettingsPanel() {
   return (
     <div className="space-y-3">
       <div>
-        <h2 className="text-[17px] font-extrabold tracking-tight text-ink">Store settings</h2>
+        <h2 className="text-[17px] font-extrabold tracking-tight text-ink">Channels &amp; settings</h2>
         <p className="text-[12px] text-ink/50">
-          Share your customer line, connect WhatsApp, and manage your account.
+          Connect WhatsApp and phone calls, share your test line, and manage your shop account.
         </p>
       </div>
 
@@ -190,7 +261,7 @@ export function SettingsPanel() {
           </label>
           <label className="block">
             <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-wide text-ink/45">
-              Shop language (dashboard, notes, replies)
+              Shop language
             </span>
             <select
               value={state.store.ownerLang}
@@ -208,45 +279,18 @@ export function SettingsPanel() {
         {savingProfile && <p className="mt-2 text-[11px] font-semibold text-ink/45">Saving…</p>}
       </section>
 
-      {/* Customer line */}
-      <section className="rounded-2xl border-2 border-ink/10 bg-white p-4">
-        <div className="flex items-center gap-2">
-          <span className="grid h-8 w-8 place-items-center rounded-xl border-2 border-ink bg-[#DFF1E7] text-forest">
-            <Icon name="phone" size={16} />
-          </span>
-          <div>
-            <h3 className="text-[14px] font-extrabold text-ink">Customer line link</h3>
-            <p className="text-[11.5px] text-ink/50">
-              Customers open this link to send voice notes or text orders — no app needed.
-            </p>
-          </div>
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <code className="min-w-0 flex-1 truncate rounded-xl border border-ink/10 bg-cream px-3 py-2 text-[12px] font-semibold text-ink">
-            {customerLink}
-          </code>
-          <button
-            type="button"
-            onClick={() => copy(customerLink, "customer")}
-            className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-mustard px-3 py-1.5 text-[11.5px] font-extrabold text-ink"
-          >
-            <Icon name="copy" size={13} /> {copied === "customer" ? "Copied" : "Copy link"}
-          </button>
-        </div>
-      </section>
-
-      {/* WhatsApp */}
+      {/* WhatsApp setup */}
       <section className="rounded-2xl border-2 border-ink/10 bg-white p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="grid h-8 w-8 place-items-center rounded-xl border-2 border-ink bg-[#DFF1E7] text-forest">
+            <span className={`grid h-8 w-8 place-items-center rounded-xl border-2 border-ink ${state.whatsappConfigured ? "bg-[#DFF1E7] text-forest" : "bg-[#FDF1CC] text-clay"}`}>
               <Icon name="phone" size={16} />
             </span>
             <div>
               <h3 className="text-[14px] font-extrabold text-ink">WhatsApp ordering</h3>
               <p className="text-[11.5px] text-ink/50">
-                Customers send voice notes or text on WhatsApp; Shopline replies and logs the order
-                with a WhatsApp badge.
+                Customers send voice notes or text on your WhatsApp number. Shopline replies in their
+                language and turns it into an order — no app for the customer.
               </p>
             </div>
           </div>
@@ -258,30 +302,48 @@ export function SettingsPanel() {
                 : "border-ink/15 bg-cream text-ink/50",
             ].join(" ")}
           >
-            {state.whatsappConfigured ? "Connected" : "Credentials needed"}
+            {state.whatsappConfigured ? "Connected" : "Setup needed"}
           </span>
         </div>
 
-        <p className="mt-3 rounded-xl border border-ink/10 bg-cream/60 p-3 text-[11.5px] leading-relaxed text-ink/60">
-          Point a Meta WhatsApp Cloud API webhook to this URL, set the same verify token in Vercel
-          (<code className="font-semibold">WHATSAPP_VERIFY_TOKEN</code>), and add{" "}
-          <code className="font-semibold">WHATSAPP_ACCESS_TOKEN</code> +{" "}
-          <code className="font-semibold">WHATSAPP_PHONE_NUMBER_ID</code>. Then paste the phone
-          number ID below. Voice notes are transcribed with Saaras and replies can be spoken back
-          with Bulbul.
-        </p>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <code className="min-w-0 flex-1 truncate rounded-xl border border-ink/10 bg-cream px-3 py-2 text-[12px] font-semibold text-ink">
-            {webhookUrl}
-          </code>
-          <button
-            type="button"
-            onClick={() => copy(webhookUrl, "webhook")}
-            className="inline-flex items-center gap-1.5 rounded-full border border-ink/20 bg-white px-3 py-1.5 text-[11.5px] font-bold text-ink/70 hover:border-ink/40 hover:text-ink"
-          >
-            <Icon name="copy" size={13} /> {copied === "webhook" ? "Copied" : "Copy webhook URL"}
-          </button>
+        <div className="mt-3 grid gap-2 text-[11.5px] leading-relaxed text-ink/60">
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-ink/10 bg-cream/60 p-2.5">
+            <span className="text-[10px] font-extrabold uppercase tracking-wide text-ink/45">1 · Webhook URL</span>
+            <code className="min-w-0 flex-1 truncate font-semibold text-ink">{webhookUrl}</code>
+            <button
+              type="button"
+              onClick={() => copy(webhookUrl, "webhook")}
+              className="rounded-full border border-ink/20 bg-white px-2.5 py-1 text-[10.5px] font-bold text-ink/70 hover:border-ink/40"
+            >
+              {copied === "webhook" ? "Copied" : "Copy"}
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-ink/10 bg-cream/60 p-2.5">
+            <span className="text-[10px] font-extrabold uppercase tracking-wide text-ink/45">2 · Verify token</span>
+            {verifyToken ? (
+              <>
+                <code className="min-w-0 flex-1 truncate font-semibold text-ink">{verifyToken}</code>
+                <button
+                  type="button"
+                  onClick={() => copy(verifyToken, "verify")}
+                  className="rounded-full border border-ink/20 bg-white px-2.5 py-1 text-[10.5px] font-bold text-ink/70 hover:border-ink/40"
+                >
+                  {copied === "verify" ? "Copied" : "Copy"}
+                </button>
+              </>
+            ) : (
+              <span className="text-clay">
+                Deployment is missing WHATSAPP_VERIFY_TOKEN — add it in Vercel env.
+              </span>
+            )}
+          </div>
         </div>
+        <p className="mt-2 text-[11px] leading-relaxed text-ink/45">
+          In Meta for Developers → your WhatsApp app → Configuration, add the webhook URL above, paste
+          the verify token, subscribe to <b>messages</b>, then paste your permanent access token,
+          phone number ID and (optional) app secret below. Credentials are encrypted and stored only
+          for this shop.
+        </p>
 
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="block">
@@ -298,13 +360,41 @@ export function SettingsPanel() {
           </label>
           <label className="block">
             <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-wide text-ink/45">
-              Shop owner WhatsApp number (new-order alerts)
+              New-order alerts on WhatsApp (owner number)
             </span>
             <input
               value={waNotify}
               onChange={(e) => setWaNotify(e.target.value)}
               placeholder="e.g. 919876543210"
               inputMode="tel"
+              className="h-10 w-full rounded-xl border-2 border-ink/15 bg-cream px-3 text-[13px] font-medium text-ink outline-none placeholder:text-ink/35 focus:border-ink"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-wide text-ink/45">
+              Meta access token{" "}
+              {state.whatsappAccessTokenSet && (
+                <span className="text-forest">· saved for this shop</span>
+              )}
+            </span>
+            <input
+              type="password"
+              value={waAccessToken}
+              onChange={(e) => setWaAccessToken(e.target.value)}
+              placeholder={state.whatsappAccessTokenSet ? "Saved — paste a new token to replace" : "EAAG… permanent token"}
+              className="h-10 w-full rounded-xl border-2 border-ink/15 bg-cream px-3 text-[13px] font-medium text-ink outline-none placeholder:text-ink/35 focus:border-ink"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-wide text-ink/45">
+              App secret for webhook signatures{" "}
+              {state.whatsappAppSecretSet && <span className="text-forest">· saved</span>}
+            </span>
+            <input
+              type="password"
+              value={waAppSecret}
+              onChange={(e) => setWaAppSecret(e.target.value)}
+              placeholder={state.whatsappAppSecretSet ? "Saved — paste a new secret to replace" : "Optional but recommended"}
               className="h-10 w-full rounded-xl border-2 border-ink/15 bg-cream px-3 text-[13px] font-medium text-ink outline-none placeholder:text-ink/35 focus:border-ink"
             />
           </label>
@@ -318,19 +408,18 @@ export function SettingsPanel() {
           {savingWa ? "Saving…" : "Save WhatsApp settings"} <Icon name="arrow" size={13} />
         </button>
 
-        {/* Simulator */}
+        {/* WhatsApp simulator */}
         <div className="mt-4 rounded-2xl border-2 border-dashed border-ink/15 bg-cream/50 p-3.5">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Icon name="sparkle" size={14} />
-            <span className="text-[12px] font-extrabold text-ink">Try the WhatsApp flow now</span>
+            <span className="text-[12px] font-extrabold text-ink">Test the WhatsApp order flow</span>
             <span className="rounded-full border border-ink/10 bg-white px-2 py-0.5 text-[10px] font-semibold text-ink/45">
-              no Meta credentials needed
+              works before Meta credentials
             </span>
           </div>
           <p className="mt-1 text-[11.5px] text-ink/50">
-            Sends a simulated customer WhatsApp message through the same order brain, saves the
-            order with a WhatsApp badge, and returns the reply. Use the same phone across turns so
-            clarifications stick.
+            Uses the same order brain and creates a real order with a WhatsApp badge. Reuse the same
+            test phone across turns so clarifications stick.
           </p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {WA_SAMPLES.map((s) => (
@@ -367,9 +456,7 @@ export function SettingsPanel() {
               {simBusy ? "Sending…" : "Send"} <Icon name="send" size={13} />
             </button>
           </form>
-          {simError && (
-            <p className="mt-2 text-[11.5px] font-semibold text-clay">{simError}</p>
-          )}
+          {simError && <p className="mt-2 text-[11.5px] font-semibold text-clay">{simError}</p>}
           {simResult && (
             <div className="mt-2 rounded-xl border border-forest/20 bg-[#EEF5EF] p-3 text-[12.5px] text-ink">
               <div className="flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-wide text-forest/70">
@@ -381,7 +468,8 @@ export function SettingsPanel() {
               <p className="mt-1 leading-relaxed">{simResult.reply}</p>
               {simResult.orderCode && (
                 <p className="mt-1 text-[11.5px] font-bold text-forest">
-                  Order {simResult.orderCode} saved{typeof simResult.orderTotal === "number" ? ` · ₹${simResult.orderTotal}` : ""} — check the Orders tab.
+                  Order {simResult.orderCode} saved
+                  {typeof simResult.orderTotal === "number" ? ` · ₹${simResult.orderTotal}` : ""} — check the Orders tab.
                 </p>
               )}
               {simResult.suggestions && simResult.suggestions.length > 0 && (
@@ -404,6 +492,215 @@ export function SettingsPanel() {
         </div>
       </section>
 
+      {/* Phone calls — Voice Agents */}
+      <section className="rounded-2xl border-2 border-ink/10 bg-white p-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="grid h-8 w-8 place-items-center rounded-xl border-2 border-ink bg-[#E7E9FA] text-ink">
+              <Icon name="phone" size={16} />
+            </span>
+            <div>
+              <h3 className="text-[14px] font-extrabold text-ink">Phone calls · Sarvam Voice Agents</h3>
+              <p className="text-[11.5px] text-ink/50">
+                Let customers call your shop number and place orders by voice. A Sarvam Voice Agents
+                (Samvaad) agent calls this shop-scoped tool on every turn.
+              </p>
+            </div>
+          </div>
+          <span className="rounded-full border border-ink/15 bg-cream px-2.5 py-1 text-[10.5px] font-extrabold uppercase tracking-wide text-ink/55">
+            Tool ready
+          </span>
+        </div>
+
+        <div className="mt-3 space-y-2 text-[11.5px] leading-relaxed text-ink/60">
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-ink/10 bg-cream/60 p-2.5">
+            <span className="text-[10px] font-extrabold uppercase tracking-wide text-ink/45">Tool endpoint</span>
+            <code className="min-w-0 flex-1 truncate font-semibold text-ink">{toolUrl}</code>
+            <button
+              type="button"
+              onClick={() => copy(toolUrl, "toolUrl")}
+              className="rounded-full border border-ink/20 bg-white px-2.5 py-1 text-[10.5px] font-bold text-ink/70 hover:border-ink/40"
+            >
+              {copied === "toolUrl" ? "Copied" : "Copy"}
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-ink/10 bg-cream/60 p-2.5">
+            <span className="text-[10px] font-extrabold uppercase tracking-wide text-ink/45">
+              x-shopline-token
+            </span>
+            <code className="min-w-0 flex-1 truncate font-semibold text-ink">{voiceToken || "generating…"}</code>
+            <button
+              type="button"
+              onClick={() => copy(voiceToken, "voiceToken")}
+              className="rounded-full border border-ink/20 bg-white px-2.5 py-1 text-[10.5px] font-bold text-ink/70 hover:border-ink/40"
+            >
+              {copied === "voiceToken" ? "Copied" : "Copy"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void rotateToken()}
+              disabled={rotating}
+              className="rounded-full border border-clay/30 bg-white px-2.5 py-1 text-[10.5px] font-bold text-clay hover:border-clay disabled:opacity-40"
+            >
+              {rotating ? "Rotating…" : "Rotate"}
+            </button>
+          </div>
+        </div>
+
+        <ol className="mt-3 space-y-1.5 text-[11.5px] leading-relaxed text-ink/60">
+          <li>
+            <b className="text-ink">1.</b> Open{" "}
+            <a
+              href="https://indus.sarvam.ai/samvaad/build/my-agents"
+              target="_blank"
+              rel="noreferrer"
+              className="font-bold text-clay underline decoration-dotted underline-offset-2"
+            >
+              Sarvam Voice Agents (Samvaad)
+            </a>{" "}
+            and create an inbound phone agent.
+          </li>
+          <li>
+            <b className="text-ink">2.</b> Add an HTTP tool <code className="font-semibold">place_shop_order</code>{" "}
+            → POST the endpoint above, header <code className="font-semibold">x-shopline-token</code>, body{" "}
+            <code className="font-semibold">{`{"from": caller_phone, "message": caller_words}`}</code>.
+            Speak the returned <code className="font-semibold">reply</code> back to the caller.
+          </li>
+          <li>
+            <b className="text-ink">3.</b> Assign your shop phone number to the agent — call orders
+            land in this console with a <b>Phone call</b> badge.
+          </li>
+        </ol>
+
+        <div className="mt-3 rounded-xl border border-ink/10 bg-cream/50 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10.5px] font-bold uppercase tracking-wide text-ink/45">
+              Copyable agent instruction
+            </span>
+            <button
+              type="button"
+              onClick={() => copy(agentPrompt, "agentPrompt")}
+              className="inline-flex items-center gap-1 rounded-full border border-ink/20 bg-white px-2.5 py-1 text-[10.5px] font-bold text-ink/70 hover:border-ink/40"
+            >
+              <Icon name="copy" size={11} /> {copied === "agentPrompt" ? "Copied" : "Copy prompt"}
+            </button>
+          </div>
+          <pre className="mt-2 max-h-[140px] overflow-y-auto whitespace-pre-wrap font-sans text-[11.5px] leading-relaxed text-ink/70">
+            {agentPrompt}
+          </pre>
+        </div>
+
+        <div className="mt-3 rounded-2xl border-2 border-dashed border-ink/15 bg-cream/50 p-3.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <Icon name="sparkle" size={14} />
+            <span className="text-[12px] font-extrabold text-ink">Test a phone call order</span>
+            <span className="rounded-full border border-ink/10 bg-white px-2 py-0.5 text-[10px] font-semibold text-ink/45">
+              same order pipeline
+            </span>
+          </div>
+          <p className="mt-1 text-[11.5px] text-ink/50">
+            Simulates the Voice Agents tool for this shop and saves the order with a Phone call badge.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {CALL_SAMPLES.map((s) => (
+              <button
+                key={s}
+                type="button"
+                disabled={callBusy}
+                onClick={() => void runCallSim(s)}
+                className="rounded-full border border-ink/15 bg-white px-2.5 py-1 text-[11.5px] font-semibold text-ink/75 hover:border-saffron disabled:opacity-40"
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void runCallSim(callInput);
+            }}
+            className="mt-2 flex items-center gap-2"
+          >
+            <input
+              value={callInput}
+              onChange={(e) => setCallInput(e.target.value)}
+              disabled={callBusy}
+              placeholder="What the caller says, e.g. 1 kg cheeni bhej do"
+              className="h-10 min-w-0 flex-1 rounded-full border-2 border-ink/15 bg-white px-3.5 text-[12.5px] font-medium text-ink outline-none placeholder:text-ink/35 focus:border-ink disabled:opacity-60"
+            />
+            <button
+              type="submit"
+              disabled={callBusy || !callInput.trim()}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full border-2 border-ink bg-mustard px-3.5 text-[12px] font-extrabold text-ink disabled:opacity-40"
+            >
+              {callBusy ? "Calling…" : "Send"} <Icon name="send" size={13} />
+            </button>
+          </form>
+          {callError && <p className="mt-2 text-[11.5px] font-semibold text-clay">{callError}</p>}
+          {callResult && (
+            <div className="mt-2 rounded-xl border border-forest/20 bg-[#EEF5EF] p-3 text-[12.5px] text-ink">
+              <div className="flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-wide text-forest/70">
+                <Icon name="phone" size={11} /> Phone agent reply
+                <span className="rounded-full bg-white px-1.5 py-0.5 text-[9.5px] font-bold normal-case text-ink/55">
+                  {callResult.action}
+                </span>
+              </div>
+              <p className="mt-1 leading-relaxed">{callResult.reply}</p>
+              {callResult.orderCode && (
+                <p className="mt-1 text-[11.5px] font-bold text-forest">
+                  Call order {callResult.orderCode} saved
+                  {typeof callResult.orderTotal === "number" ? ` · ₹${callResult.orderTotal}` : ""} — check the Orders tab.
+                </p>
+              )}
+              {callResult.suggestions && callResult.suggestions.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {callResult.suggestions.map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      disabled={callBusy}
+                      onClick={() => void runCallSim(s)}
+                      className="rounded-full border border-ink/15 bg-white px-2.5 py-1 text-[11px] font-bold text-ink/70 hover:border-saffron disabled:opacity-40"
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Test customer window */}
+      <section className="rounded-2xl border-2 border-ink/10 bg-white p-4">
+        <div className="flex items-center gap-2">
+          <span className="grid h-8 w-8 place-items-center rounded-xl border-2 border-ink bg-[#DFF1E7] text-forest">
+            <Icon name="phone" size={16} />
+          </span>
+          <div>
+            <h3 className="text-[14px] font-extrabold text-ink">Customer test window</h3>
+            <p className="text-[11.5px] text-ink/50">
+              The phone panel inside the console is a <b>test window</b> for trying voice/text
+              orders on this device. Real customers order on your <b>WhatsApp</b> or <b>phone call</b>;
+              this shareable link is also a web fallback.
+            </p>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <code className="min-w-0 flex-1 truncate rounded-xl border border-ink/10 bg-cream px-3 py-2 text-[12px] font-semibold text-ink">
+            {customerLink}
+          </code>
+          <button
+            type="button"
+            onClick={() => copy(customerLink, "customer")}
+            className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-mustard px-3 py-1.5 text-[11.5px] font-extrabold text-ink"
+          >
+            <Icon name="copy" size={13} /> {copied === "customer" ? "Copied" : "Copy link"}
+          </button>
+        </div>
+      </section>
+
       {/* Account */}
       <section className="rounded-2xl border-2 border-ink/10 bg-white p-4">
         <div className="flex items-center gap-2">
@@ -413,17 +710,15 @@ export function SettingsPanel() {
           <div>
             <h3 className="text-[14px] font-extrabold text-ink">Account</h3>
             <p className="text-[11.5px] text-ink/50">
-              {state.store.slug === "demo"
+              {isDemo
                 ? "You're using the shared demo store. Create your own shop to keep your own orders, khata and stock."
                 : `Signed in as ${state.user.email} · store slug `}
-              {state.store.slug !== "demo" && (
-                <code className="font-semibold">{state.store.slug}</code>
-              )}
+              {!isDemo && <code className="font-semibold">{state.store.slug}</code>}
             </p>
           </div>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
-          {state.store.slug === "demo" && (
+          {isDemo && (
             <Link
               href="/login?mode=signup"
               className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-ink px-4 py-1.5 text-[12px] font-extrabold text-paper shadow-[2px_2px_0_0_var(--saffron)] transition-colors hover:bg-forest"
@@ -436,9 +731,9 @@ export function SettingsPanel() {
             onClick={() => void logout()}
             className="rounded-full border-2 border-ink bg-white px-4 py-1.5 text-[12px] font-extrabold text-ink hover:bg-cream"
           >
-            {state.store.slug === "demo" ? "Sign out of demo" : "Sign out"}
+            {isDemo ? "Sign out of demo" : "Sign out"}
           </button>
-          {state.store.slug === "demo" && (
+          {isDemo && (
             <button
               type="button"
               onClick={() => void resetDemo()}

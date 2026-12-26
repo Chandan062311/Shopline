@@ -1,16 +1,21 @@
 const GRAPH_VERSION = "v21.0";
 const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
 
-export function whatsappToken(): string | null {
-  return process.env.WHATSAPP_ACCESS_TOKEN?.trim() || null;
+export function whatsappToken(override?: string | null): string | null {
+  return override?.trim() || process.env.WHATSAPP_ACCESS_TOKEN?.trim() || null;
 }
 
 export function whatsappDefaultPhoneNumberId(): string | null {
   return process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || null;
 }
 
-export function isWhatsAppConfigured(): boolean {
-  return Boolean(whatsappToken() && whatsappDefaultPhoneNumberId());
+export function isWhatsAppConfigured(override?: {
+  accessTokenSet?: boolean;
+  phoneNumberId?: string | null;
+}): boolean {
+  const hasToken = Boolean(override?.accessTokenSet || process.env.WHATSAPP_ACCESS_TOKEN);
+  const hasPhoneId = Boolean(override?.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID);
+  return hasToken && hasPhoneId;
 }
 
 function phoneNumberIdOr(override?: string | null): string | null {
@@ -21,15 +26,17 @@ export async function sendWhatsAppText({
   to,
   body,
   phoneNumberId,
+  accessToken,
 }: {
   to: string;
   body: string;
   phoneNumberId?: string | null;
+  accessToken?: string | null;
 }): Promise<{ ok: boolean; messageId?: string; error?: string }> {
-  const token = whatsappToken();
+  const token = whatsappToken(accessToken);
   const id = phoneNumberIdOr(phoneNumberId);
   if (!token || !id) {
-    console.warn("[whatsapp] send skipped: WHATSAPP_ACCESS_TOKEN or phone number id missing");
+    console.warn("[whatsapp] send skipped: access token or phone number id missing");
     return { ok: false, error: "whatsapp_not_configured" };
   }
   try {
@@ -66,14 +73,16 @@ export async function sendWhatsAppAudio({
   to,
   audioDataUrl,
   phoneNumberId,
+  accessToken,
   fileName = "reply.mp3",
 }: {
   to: string;
   audioDataUrl: string;
   phoneNumberId?: string | null;
+  accessToken?: string | null;
   fileName?: string;
 }): Promise<{ ok: boolean; messageId?: string; error?: string }> {
-  const token = whatsappToken();
+  const token = whatsappToken(accessToken);
   const id = phoneNumberIdOr(phoneNumberId);
   if (!token || !id) return { ok: false, error: "whatsapp_not_configured" };
   try {
@@ -126,11 +135,12 @@ export async function sendWhatsAppAudio({
 }
 
 export async function downloadWhatsAppMedia(
-  mediaId: string
+  mediaId: string,
+  accessToken?: string | null
 ): Promise<{ buffer: Buffer; mimeType: string } | null> {
-  const token = whatsappToken();
+  const token = whatsappToken(accessToken);
   if (!token) {
-    console.warn("[whatsapp] cannot download media without WHATSAPP_ACCESS_TOKEN");
+    console.warn("[whatsapp] cannot download media without an access token");
     return null;
   }
   try {

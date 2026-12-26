@@ -3,17 +3,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   clientAdjustStock,
+  clientDeleteProduct,
   clientDocAiExtract,
   clientDocAiStatus,
   clientImportProducts,
   clientProductSearch,
+  clientStockMovements,
+  clientUpdateProduct,
   clientVisionProduct,
   type DocAiStatusResponse,
 } from "@/lib/client";
 import { normalizeUnit, qtyLabel } from "@/lib/catalog";
 import { useStoreData } from "@/lib/store-context";
+import type { StockMovement } from "@/lib/store-types";
 import type { Product, Unit } from "@/lib/types";
 import { Icon } from "./icons";
+import { ProductEditor } from "./ProductEditor";
+import { QRLabels } from "./QRLabels";
+import { QRScanner } from "./QRScanner";
 
 const UNITS: Unit[] = ["kg", "g", "L", "ml", "pcs", "pack", "dozen"];
 
@@ -67,6 +74,31 @@ export function StockPanel() {
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const [editor, setEditor] = useState<{
+    product?: Product | null;
+    initialBarcode?: string;
+  } | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [labelIds, setLabelIds] = useState<string[] | null>(null);
+  const [scanProduct, setScanProduct] = useState<Product | null>(null);
+  const [scanCount, setScanCount] = useState("");
+  const [scanBusy, setScanBusy] = useState(false);
+  const [movements, setMovements] = useState<StockMovement[]>([]);
+  const [movementsLoading, setMovementsLoading] = useState(false);
+  const [showActivity, setShowActivity] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    clientStockMovements(40)
+      .then((res) => {
+        if (!cancelled) setMovements(res.movements);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Poll the Document AI job while it runs.
   useEffect(() => {
@@ -188,6 +220,82 @@ export function StockPanel() {
   }
 
   if (!state) return null;
+  const isDemo = state.store.slug === "demo";
+
+  async function loadMovements() {
+    setMovementsLoading(true);
+    try {
+      const res = await clientStockMovements(40);
+      setMovements(res.movements);
+    } catch {
+      // ignore; stock list still reflects the change
+    } finally {
+      setMovementsLoading(false);
+    }
+  }
+
+  function handleScanResult(code: string) {
+    setScannerOpen(false);
+    const raw = code.trim();
+    if (!raw) return;
+    const lower = raw.toLowerCase();
+    const qrId = lower.startsWith("slp:") ? raw.slice(4) : null;
+    const match = products.find((p) =>
+      qrId ? p.id === qrId : p.id === raw || p.barcode === raw || p.barcode?.toLowerCase() === lower
+    );
+    if (match) {
+      setScanProduct(match);
+      setScanCount(String(match.stock));
+      return;
+    }
+    if (qrId) {
+      setError("That QR label doesn't match a product in this shop.");
+      return;
+    }
+    setEditor({ initialBarcode: raw });
+    setNotice("New code scanned — add this product to your catalog.");
+  }
+
+  async function applyScannedStock(delta?: number, exact?: number) {
+    if (!scanProduct) return;
+    setScanBusy(true);
+    setError(null);
+    try {
+      const res = await clientUpdateProduct(scanProduct.id, {
+        ...(exact !== undefined
+          ? { stock: Math.max(0, exact), reason: "QR stock count", source: "qr" }
+          : { stockDelta: delta || 0, reason: "QR stock update", source: "qr" }),
+      });
+      await refresh();
+      await loadMovements();
+      setScanProduct(res.product);
+      setScanCount(String(res.product.stock));
+      setNotice(`${res.product.name} — stock now ${qtyLabel(res.product.stock, res.product.unit)}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update stock.");
+    } finally {
+      setScanBusy(false);
+    }
+  }
+
+  async function onProductSaved(product: Product, created: boolean) {
+    setEditor(null);
+    await refresh();
+    await loadMovements();
+    setNotice(created ? `${product.name} added to your catalog.` : `${product.name} updated.`);
+  }
+
+  async function removeProduct(product: Product) {
+    if (!window.confirm(`Delete "${product.name}" from your catalog?`)) return;
+    try {
+      await clientDeleteProduct(product.id);
+      await refresh();
+      await loadMovements();
+      setNotice(`${product.name} deleted.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete the product.");
+    }
+  }
 
   async function startExtract(file: File) {
     setError(null);
@@ -278,6 +386,7 @@ export function StockPanel() {
         }))
       );
       await refresh();
+      await loadMovements();
       setRows([]);
       setDocMeta(null);
       setJobId(null);
@@ -293,8 +402,9 @@ export function StockPanel() {
 
   async function adjustStock(productId: string, delta: number) {
     try {
-      await clientAdjustStock(productId, delta);
+      await clientAdjustStock(productId, delta, { reason: "quick adjust", source: "console" });
       await refresh();
+      await loadMovements();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update stock.");
     }
@@ -327,6 +437,41 @@ export function StockPanel() {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setEditor({})}
+          className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-mustard px-3 py-1.5 text-[11.5px] font-extrabold text-ink shadow-[2px_2px_0_0_var(--ink)] transition-colors hover:bg-[#f6cd67]"
+        >
+          <Icon name="plus" size={13} /> Add product
+        </button>
+        <button
+          type="button"
+          onClick={() => setScannerOpen(true)}
+          className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-ink px-3 py-1.5 text-[11.5px] font-extrabold text-paper shadow-[2px_2px_0_0_var(--saffron)]"
+        >
+          <Icon name="qr" size={13} /> Scan QR for stock
+        </button>
+        <button
+          type="button"
+          onClick={() => setLabelIds(products.map((p) => p.id))}
+          disabled={products.length === 0}
+          className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink border-dashed bg-white px-3 py-1.5 text-[11.5px] font-bold text-ink transition-colors hover:bg-cream disabled:opacity-40"
+        >
+          <Icon name="qr" size={13} /> Print QR labels
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setShowActivity((v) => !v);
+            if (!showActivity) void loadMovements();
+          }}
+          className="inline-flex items-center gap-1.5 rounded-full border border-ink/20 bg-white px-3 py-1.5 text-[11.5px] font-bold text-ink/65 hover:border-ink/40 hover:text-ink"
+        >
+          <Icon name="clock" size={13} /> Stock activity
+        </button>
+      </div>
+
       {notice && (
         <div className="flex items-center justify-between gap-2 rounded-xl border border-forest/25 bg-[#EEF5EF] px-3 py-2.5 text-[12.5px] font-semibold text-forest">
           <span className="flex items-center gap-2">
@@ -336,6 +481,51 @@ export function StockPanel() {
             ×
           </button>
         </div>
+      )}
+      {error && (
+        <div className="flex items-start justify-between gap-2 rounded-xl border border-clay/30 bg-[#FBEADF] px-3 py-2 text-[12px] text-clay">
+          <span>{error}</span>
+          <button type="button" className="font-bold" onClick={() => setError(null)}>
+            ×
+          </button>
+        </div>
+      )}
+
+      {products.length === 0 && (
+        <section className="rounded-2xl border-2 border-dashed border-ink/25 bg-white p-5 text-center">
+          <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl border-2 border-ink bg-mustard text-ink shadow-[3px_3px_0_0_var(--ink)]">
+            <Icon name="box" size={22} />
+          </div>
+          <h3 className="mt-3 text-[16px] font-extrabold text-ink">Add your first products</h3>
+          <p className="mx-auto mt-1 max-w-[520px] text-[12.5px] leading-relaxed text-ink/55">
+            Your shop starts clean — add your real catalog. Scan a rate list or supplier bill,
+            scan a product barcode/QR, or add items manually. Then print QR labels to update stock
+            from your phone in seconds.
+          </p>
+          <div className="mt-3 flex flex-wrap justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => setEditor({})}
+              className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-ink px-3.5 py-2 text-[12px] font-extrabold text-paper"
+            >
+              <Icon name="plus" size={13} /> Add product manually
+            </button>
+            <button
+              type="button"
+              onClick={() => setScannerOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-white px-3.5 py-2 text-[12px] font-extrabold text-ink"
+            >
+              <Icon name="qr" size={13} /> Scan barcode / QR
+            </button>
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-white px-3.5 py-2 text-[12px] font-extrabold text-ink"
+            >
+              <Icon name="upload" size={13} /> Upload rate list / bill
+            </button>
+          </div>
+        </section>
       )}
 
       {/* Document AI card */}
@@ -357,15 +547,17 @@ export function StockPanel() {
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={useSampleRateList}
-              disabled={stage !== "idle" && stage !== "review"}
-              className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-mustard px-3 py-1.5 text-[11.5px] font-extrabold text-ink transition-all hover:bg-[#f6cd67] disabled:opacity-45"
-              style={{ boxShadow: "2px 2px 0 0 var(--ink)" }}
-            >
-              <Icon name="sparkle" size={13} /> Try sample rate list
-            </button>
+            {isDemo && (
+              <button
+                type="button"
+                onClick={useSampleRateList}
+                disabled={stage !== "idle" && stage !== "review"}
+                className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-mustard px-3 py-1.5 text-[11.5px] font-extrabold text-ink transition-all hover:bg-[#f6cd67] disabled:opacity-45"
+                style={{ boxShadow: "2px 2px 0 0 var(--ink)" }}
+              >
+                <Icon name="sparkle" size={13} /> Try sample rate list
+              </button>
+            )}
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
@@ -406,15 +598,6 @@ export function StockPanel() {
             />
           </div>
         </div>
-
-        {error && (
-          <div className="mt-3 flex items-start justify-between gap-2 rounded-xl border border-clay/30 bg-[#FBEADF] px-3 py-2 text-[12px] text-clay">
-            <span>{error}</span>
-            <button type="button" className="font-bold" onClick={() => setError(null)}>
-              ×
-            </button>
-          </div>
-        )}
 
         {busyWithDoc && (
           <div className="mt-3 rounded-xl border border-ink/10 bg-cream/70 p-3.5">
@@ -585,6 +768,7 @@ export function StockPanel() {
                 <th className="px-3 py-2.5">Stock</th>
                 <th className="px-3 py-2.5">Price</th>
                 <th className="px-4 py-2.5">Expiry</th>
+                <th className="px-3 py-2.5">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-ink/6">
@@ -598,6 +782,7 @@ export function StockPanel() {
                       <div className="font-bold text-ink">{p.name}</div>
                       <div className="mt-0.5 truncate text-[10.5px] text-ink/40">
                         {p.aliases.slice(0, 4).join(" · ")}
+                        {p.barcode ? ` · ${p.barcode}` : ""}
                       </div>
                     </td>
                     <td className="px-3 py-2.5">
@@ -662,6 +847,45 @@ export function StockPanel() {
                         <span className="text-ink/25">—</span>
                       )}
                     </td>
+                    <td className="px-3 py-2.5">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setLabelIds([p.id])}
+                          className="grid h-7 w-7 place-items-center rounded-md border border-ink/15 bg-white text-ink/60 hover:border-ink hover:text-ink"
+                          aria-label={`Print QR label for ${p.name}`}
+                          title="QR label"
+                        >
+                          <Icon name="qr" size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setScanProduct(p)}
+                          className="rounded-full border border-ink/15 bg-white px-2 py-1 text-[10.5px] font-extrabold text-ink/65 hover:border-ink hover:text-ink"
+                          title="Quick stock update"
+                        >
+                          Stock
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditor({ product: p })}
+                          className="grid h-7 w-7 place-items-center rounded-md border border-ink/15 bg-white text-ink/60 hover:border-ink hover:text-ink"
+                          aria-label={`Edit ${p.name}`}
+                          title="Edit product"
+                        >
+                          <Icon name="gear" size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void removeProduct(p)}
+                          className="grid h-7 w-7 place-items-center rounded-md border border-clay/20 bg-white text-clay/70 hover:border-clay hover:text-clay"
+                          aria-label={`Delete ${p.name}`}
+                          title="Delete product"
+                        >
+                          <Icon name="trash" size={13} />
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 );
               })}
@@ -670,10 +894,180 @@ export function StockPanel() {
         </div>
         {filtered.length === 0 && (
           <div className="px-4 py-8 text-center text-[12.5px] text-ink/50">
-            Koi item nahi mila for “{search}”.
+            {products.length === 0 ? "No items yet — add your first product above." : `Koi item nahi mila for “${search}”.`}
           </div>
         )}
       </div>
+
+      {showActivity && (
+        <div className="overflow-hidden rounded-2xl border-2 border-ink/10 bg-white">
+          <div className="flex items-center justify-between gap-2 border-b border-ink/10 bg-cream/60 px-4 py-2.5">
+            <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-ink/45">
+              Recent stock activity
+            </span>
+            <button
+              type="button"
+              onClick={() => void loadMovements()}
+              disabled={movementsLoading}
+              className="rounded-full border border-ink/15 bg-white px-2.5 py-1 text-[10.5px] font-bold text-ink/60 hover:border-ink/40 hover:text-ink disabled:opacity-40"
+            >
+              {movementsLoading ? "Loading…" : "Refresh"}
+            </button>
+          </div>
+          {movements.length === 0 ? (
+            <p className="px-4 py-6 text-center text-[12px] text-ink/45">
+              No stock changes logged yet. Adjustments from QR scans and the console appear here.
+            </p>
+          ) : (
+            <ul className="divide-y divide-ink/6">
+              {movements.map((m) => (
+                <li key={m.id} className="flex items-center justify-between gap-3 px-4 py-2 text-[12px]">
+                  <div className="min-w-0">
+                    <div className="truncate font-bold text-ink">{m.productName}</div>
+                    <div className="text-[10.5px] text-ink/45">
+                      {m.reason.replace(/_/g, " ")} · {m.source} ·{" "}
+                      {new Date(m.createdAt).toLocaleString("en-IN", {
+                        day: "numeric",
+                        month: "short",
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}
+                    </div>
+                  </div>
+                  <span
+                    className={
+                      m.delta > 0
+                        ? "shrink-0 font-extrabold text-forest"
+                        : "shrink-0 font-extrabold text-clay"
+                    }
+                  >
+                    {m.delta > 0 ? "+" : ""}
+                    {m.delta}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {editor && (
+        <ProductEditor
+          product={editor.product ?? null}
+          initialBarcode={editor.initialBarcode}
+          onClose={() => setEditor(null)}
+          onSaved={(p, created) => void onProductSaved(p, created)}
+        />
+      )}
+
+      {scannerOpen && (
+        <QRScanner onResult={handleScanResult} onClose={() => setScannerOpen(false)} />
+      )}
+
+      {labelIds && labelIds.length > 0 && (
+        <QRLabels
+          products={products.filter((p) => labelIds.includes(p.id))}
+          storeName={state.store.name}
+          onClose={() => setLabelIds(null)}
+        />
+      )}
+
+      {scanProduct && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-ink/60 p-3 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Quick stock update"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setScanProduct(null);
+          }}
+        >
+          <div className="w-full max-w-[400px] rounded-[24px] border-2 border-ink bg-white p-4 shadow-[5px_5px_0_0_var(--ink)]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="grid h-8 w-8 place-items-center rounded-xl border-2 border-ink bg-mustard text-ink">
+                  <Icon name="qr" size={16} />
+                </span>
+                <div>
+                  <h3 className="text-[15px] font-extrabold text-ink">Quick stock update</h3>
+                  <p className="text-[11px] text-ink/50">Scan · count · update in seconds.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setScanProduct(null)}
+                aria-label="Close stock update"
+                className="grid h-8 w-8 place-items-center rounded-full border border-ink/20 text-ink/60 hover:border-ink hover:text-ink"
+              >
+                <Icon name="x" size={14} />
+              </button>
+            </div>
+
+            <div className="mt-3 rounded-xl border border-ink/10 bg-cream/60 p-3 text-center">
+              <div className="text-[14px] font-extrabold text-ink">{scanProduct.name}</div>
+              <div className="mt-1 text-[28px] font-extrabold leading-none tracking-tight text-ink">
+                {qtyLabel(scanProduct.stock, scanProduct.unit)}
+              </div>
+              <div className="mt-1 text-[10.5px] font-semibold uppercase tracking-wide text-ink/40">
+                stock on hand
+              </div>
+            </div>
+
+            <div className="mt-3 grid grid-cols-4 gap-2">
+              {[-10, -1, 1, 10].map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  disabled={scanBusy}
+                  onClick={() => void applyScannedStock(d)}
+                  className={[
+                    "rounded-xl border-2 px-2 py-2 text-[13px] font-extrabold transition-colors disabled:opacity-45",
+                    d > 0
+                      ? "border-forest/30 bg-[#DFF1E7] text-forest hover:bg-[#cde8d9]"
+                      : "border-clay/30 bg-[#FBEADF] text-clay hover:bg-[#f7dcc9]",
+                  ].join(" ")}
+                >
+                  {d > 0 ? `+${d}` : d}
+                </button>
+              ))}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const exact = Number(scanCount);
+                if (Number.isFinite(exact)) void applyScannedStock(undefined, Math.max(0, exact));
+              }}
+              className="mt-3 flex items-end gap-2"
+            >
+              <label className="min-w-0 flex-1">
+                <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-wide text-ink/45">
+                  Or set exact count
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.001"
+                  value={scanCount}
+                  onChange={(e) => setScanCount(e.target.value)}
+                  className="h-10 w-full rounded-xl border-2 border-ink/15 bg-white px-3 text-[13px] font-bold text-ink outline-none focus:border-ink"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={scanBusy}
+                className="inline-flex h-10 items-center gap-1.5 rounded-full border-2 border-ink bg-ink px-3.5 text-[12px] font-extrabold text-paper disabled:opacity-45"
+              >
+                {scanBusy ? "Saving…" : "Set count"}
+              </button>
+            </form>
+            <p className="mt-2 text-[10.5px] text-ink/40">
+              Every change is logged in Stock activity with source “qr”.
+            </p>
+            {error && <p className="mt-1 text-[11.5px] font-semibold text-clay">{error}</p>}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -404,27 +404,29 @@ export function CustomerChat({ storeSlug }: { storeSlug: string }) {
         </div>
       )}
 
-      {/* Sample voice notes */}
-      <div className="shrink-0 px-3 pb-2 pt-1">
-        <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-ink/40">
-          <Icon name="sparkle" size={11} />
-          Try a sample voice note
+      {/* Sample voice notes (demo store only) */}
+      {storeSlug === "demo" && (
+        <div className="shrink-0 px-3 pb-2 pt-1">
+          <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-ink/40">
+            <Icon name="sparkle" size={11} />
+            Try a sample voice note
+          </div>
+          <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
+            {SAMPLE_NOTES.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                title={s.hint}
+                disabled={!!busy || recorder.recording}
+                onClick={() => handleSample(s)}
+                className="shrink-0 rounded-full border border-ink/15 bg-white/80 px-2.5 py-1 text-[11.5px] font-semibold text-ink/75 transition-colors hover:border-saffron hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                🎙 {s.label}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
-          {SAMPLE_NOTES.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              title={s.hint}
-              disabled={!!busy || recorder.recording}
-              onClick={() => handleSample(s)}
-              className="shrink-0 rounded-full border border-ink/15 bg-white/80 px-2.5 py-1 text-[11.5px] font-semibold text-ink/75 transition-colors hover:border-saffron hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              🎙 {s.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      )}
 
       {/* Recording banner */}
       {recorder.recording && (

@@ -23,6 +23,7 @@ export interface Product {
   lowStockAt: number;
   category: string;
   expiry?: string;
+  barcode?: string;
 }
 
 export interface OrderItem {
@@ -63,7 +64,7 @@ export interface Order {
   customerText?: string;
   shopNote?: string;
   prism?: PrismSignals;
-  channel?: "web" | "whatsapp" | "demo" | string;
+  channel?: "web" | "whatsapp" | "call" | "demo" | string;
   createdAt: number;
 }
 

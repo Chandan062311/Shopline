@@ -117,3 +117,23 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   window_start bigint NOT NULL,
   count integer NOT NULL
 );
+
+-- Production upgrade: channels, encrypted WhatsApp credentials, stock QR & movements
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS whatsapp_access_token_enc text;
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS whatsapp_app_secret_enc text;
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS voice_agent_token text;
+CREATE UNIQUE INDEX IF NOT EXISTS stores_voice_agent_token_idx ON stores(voice_agent_token) WHERE voice_agent_token IS NOT NULL;
+
+ALTER TABLE products ADD COLUMN IF NOT EXISTS barcode text;
+CREATE INDEX IF NOT EXISTS products_barcode_idx ON products(store_id, barcode);
+
+CREATE TABLE IF NOT EXISTS stock_movements (
+  id text PRIMARY KEY,
+  store_id text NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+  product_id text NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  delta numeric(12,3) NOT NULL,
+  reason text NOT NULL DEFAULT 'adjustment',
+  source text NOT NULL DEFAULT 'console',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS stock_movements_store_idx ON stock_movements(store_id, created_at DESC);

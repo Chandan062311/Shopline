@@ -90,6 +90,7 @@ export function OrdersPanel() {
         const action = NEXT_ACTION[order.status];
         const lang = getLang(order.customerLang);
         const isNew = order.status === "confirmed";
+        const phoneDigits = (order.customerPhone || "").replace(/[^\d]/g, "");
         return (
           <article
             key={order.id}
@@ -115,18 +116,43 @@ export function OrdersPanel() {
                         WhatsApp
                       </span>
                     )}
+                    {order.channel === "call" && (
+                      <span className="rounded-full border border-ink/20 bg-[#E7E9FA] px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide text-ink/70">
+                        Phone call
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
-              <span
-                className={[
-                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-extrabold",
-                  STATUS_STYLE[order.status],
-                ].join(" ")}
-              >
-                <span className="inline-block h-1.5 w-1.5 rounded-full bg-current opacity-70" />
-                {STATUS_LABEL[order.status]}
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {phoneDigits.length >= 8 && (
+                  <>
+                    <a
+                      href={`tel:+${phoneDigits}`}
+                      className="inline-flex items-center gap-1 rounded-full border-2 border-ink bg-white px-2.5 py-1 text-[11px] font-extrabold text-ink hover:bg-cream"
+                    >
+                      Call
+                    </a>
+                    <a
+                      href={`https://wa.me/${phoneDigits}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full border-2 border-forest/30 bg-[#DFF1E7] px-2.5 py-1 text-[11px] font-extrabold text-forest hover:bg-[#cde8d9]"
+                    >
+                      WhatsApp
+                    </a>
+                  </>
+                )}
+                <span
+                  className={[
+                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-extrabold",
+                    STATUS_STYLE[order.status],
+                  ].join(" ")}
+                >
+                  <span className="inline-block h-1.5 w-1.5 rounded-full bg-current opacity-70" />
+                  {STATUS_LABEL[order.status]}
+                </span>
+              </div>
             </div>
 
             <ul className="mt-3 divide-y divide-dashed divide-ink/10 rounded-xl border border-ink/10 bg-cream/60 px-3">

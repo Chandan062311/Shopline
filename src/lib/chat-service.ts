@@ -28,7 +28,7 @@ export interface ProcessIncomingInput {
   message: string;
   detectedLang?: string | null;
   kind?: "text" | "voice";
-  channel: "web" | "whatsapp";
+  channel: "web" | "whatsapp" | "call";
   customerPhone?: string;
   customerName?: string;
 }

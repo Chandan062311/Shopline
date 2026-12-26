@@ -1,4 +1,4 @@
-import type { KhataEntry, LangCode, Order, Product } from "./types";
+import type { KhataEntry, LangCode, Order, OrderStatus, Product } from "./types";
 
 export interface StoreInfo {
   id: string;
@@ -9,6 +9,9 @@ export interface StoreInfo {
   whatsappNumber?: string | null;
   whatsappPhoneNumberId?: string | null;
   whatsappNotifyNumber?: string | null;
+  whatsappAccessTokenSet?: boolean;
+  whatsappAppSecretSet?: boolean;
+  voiceAgentToken?: string | null;
 }
 
 export interface StoreUser {
@@ -25,5 +28,47 @@ export interface StoreSnapshotPayload {
   khata: KhataEntry[];
   user: StoreUser;
   whatsappConfigured?: boolean;
+  whatsappAccessTokenSet?: boolean;
+  whatsappAppSecretSet?: boolean;
+  whatsappEnvFallback?: boolean;
+  whatsappWebhookVerifyToken?: string;
   whatsappWebhookVerifyConfigured?: boolean;
+}
+
+export interface StockMovement {
+  id: string;
+  productId: string;
+  productName: string;
+  delta: number;
+  reason: string;
+  source: string;
+  createdAt: number;
+}
+
+export interface AgentStep {
+  label: string;
+  detail: string;
+}
+
+export interface AgentAction {
+  type: "restock" | "khata_reminder" | "order_status" | "info";
+  title: string;
+  detail: string;
+  orderId?: string;
+  nextStatus?: OrderStatus;
+  customer?: string;
+  amount?: number;
+  reminder?: string;
+  translated?: string;
+}
+
+export interface AgentRunResult {
+  task: string;
+  headline: string;
+  summary: string;
+  replyLang: LangCode;
+  steps: AgentStep[];
+  actions: AgentAction[];
+  coworkBrief: string;
+  generatedAt: number;
 }

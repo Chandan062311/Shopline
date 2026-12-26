@@ -19,6 +19,10 @@ export default async function StorePage() {
   if (!auth) redirect("/login");
 
   const snapshot = await getStoreSnapshot(auth.store);
+  const hasToken = snapshot.store.whatsappAccessTokenSet || Boolean(process.env.WHATSAPP_ACCESS_TOKEN);
+  const hasPhoneId = Boolean(
+    snapshot.store.whatsappPhoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID
+  );
   const initial: StoreSnapshotPayload = {
     ok: true,
     store: snapshot.store,
@@ -26,10 +30,13 @@ export default async function StorePage() {
     orders: snapshot.orders,
     khata: snapshot.khata,
     user: auth.user,
-    whatsappConfigured: Boolean(
-      process.env.WHATSAPP_ACCESS_TOKEN &&
-        (auth.store.whatsappPhoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID)
+    whatsappConfigured: Boolean(hasToken && hasPhoneId),
+    whatsappAccessTokenSet: snapshot.store.whatsappAccessTokenSet,
+    whatsappAppSecretSet: snapshot.store.whatsappAppSecretSet,
+    whatsappEnvFallback: Boolean(
+      process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID
     ),
+    whatsappWebhookVerifyToken: process.env.WHATSAPP_VERIFY_TOKEN || "",
     whatsappWebhookVerifyConfigured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN),
   };
 

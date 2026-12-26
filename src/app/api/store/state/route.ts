@@ -1,41 +1,69 @@
 import { getAuth, unauthorized } from "@/lib/auth";
+import type { AuthUser } from "@/lib/auth";
 import { LANGS } from "@/lib/language";
 import {
+  ensureVoiceAgentToken,
   getStoreById,
   getStoreSnapshot,
   resetStoreToDemo,
+  rotateVoiceAgentToken,
   updateStoreSettings,
+  updateStoreWhatsAppSecrets,
   type StoreSettingsPatch,
+  type StoreSnapshot,
 } from "@/lib/repo";
 import { SarvamError, errorResponse } from "@/lib/sarvam";
 
 export const maxDuration = 30;
+
+function storeStatePayload(snapshot: StoreSnapshot, user: AuthUser) {
+  const store = snapshot.store;
+  const envToken = process.env.WHATSAPP_ACCESS_TOKEN;
+  const envPhoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const hasToken = store.whatsappAccessTokenSet || Boolean(envToken);
+  const hasPhoneId = Boolean(store.whatsappPhoneNumberId || envPhoneId);
+  return {
+    ok: true,
+    ...snapshot,
+    user,
+    whatsappConfigured: Boolean(hasToken && hasPhoneId),
+    whatsappAccessTokenSet: store.whatsappAccessTokenSet,
+    whatsappAppSecretSet: store.whatsappAppSecretSet,
+    whatsappEnvFallback: Boolean(envToken && envPhoneId),
+    whatsappWebhookVerifyToken: process.env.WHATSAPP_VERIFY_TOKEN || "",
+    whatsappWebhookVerifyConfigured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN),
+  };
+}
+
+async function refreshedSnapshot(storeId: string): Promise<StoreSnapshot> {
+  const store = await getStoreById(storeId);
+  if (!store) throw new SarvamError("Store not found.", 404, "store_not_found");
+  return getStoreSnapshot(store);
+}
 
 export async function GET() {
   try {
     const auth = await getAuth();
     if (!auth) return unauthorized();
     const snapshot = await getStoreSnapshot(auth.store);
-    return Response.json({
-      ok: true,
-      ...snapshot,
-      user: auth.user,
-      whatsappConfigured: Boolean(
-        process.env.WHATSAPP_ACCESS_TOKEN &&
-          (auth.store.whatsappPhoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID)
-      ),
-      whatsappWebhookVerifyConfigured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN),
-    });
+    return Response.json(storeStatePayload(snapshot, auth.user));
   } catch (err) {
     return errorResponse(err);
   }
+}
+
+interface StorePatchBody extends StoreSettingsPatch {
+  resetDemo?: boolean;
+  whatsappAccessToken?: string | null;
+  whatsappAppSecret?: string | null;
+  rotateVoiceAgentToken?: boolean;
 }
 
 export async function PATCH(request: Request) {
   try {
     const auth = await getAuth();
     if (!auth) return unauthorized();
-    const body = (await request.json()) as StoreSettingsPatch & { resetDemo?: boolean };
+    const body = (await request.json()) as StorePatchBody;
 
     const patch: StoreSettingsPatch = {};
     if (typeof body.name === "string") {
@@ -71,18 +99,41 @@ export async function PATCH(request: Request) {
     const updated = await updateStoreSettings(auth.store.id, patch);
     if (!updated) throw new SarvamError("Could not update store.", 500, "update_failed");
 
+    const secretPatch: { accessToken?: string | null; appSecret?: string | null } = {};
+    if (body.whatsappAccessToken !== undefined) {
+      const t = typeof body.whatsappAccessToken === "string" ? body.whatsappAccessToken.trim() : "";
+      secretPatch.accessToken = t || null;
+    }
+    if (body.whatsappAppSecret !== undefined) {
+      const s = typeof body.whatsappAppSecret === "string" ? body.whatsappAppSecret.trim() : "";
+      secretPatch.appSecret = s || null;
+    }
+    if (secretPatch.accessToken !== undefined || secretPatch.appSecret !== undefined) {
+      try {
+        await updateStoreWhatsAppSecrets(auth.store.id, secretPatch);
+      } catch (err) {
+        throw new SarvamError(
+          err instanceof Error ? err.message : "Could not save WhatsApp credentials.",
+          500,
+          "secret_save_failed"
+        );
+      }
+    }
+    if (body.rotateVoiceAgentToken) {
+      await rotateVoiceAgentToken(auth.store.id);
+    } else {
+      await ensureVoiceAgentToken(auth.store.id);
+    }
+
     if (body.resetDemo) {
       if (auth.store.slug !== "demo") {
         throw new SarvamError("Demo reset is only available on the demo store.", 403, "demo_only");
       }
       await resetStoreToDemo(auth.store.id);
-      const refreshed = (await getStoreById(auth.store.id)) ?? updated;
-      const snapshot = await getStoreSnapshot(refreshed);
-      return Response.json({ ok: true, ...snapshot, user: auth.user });
     }
 
-    const snapshot = await getStoreSnapshot(updated);
-    return Response.json({ ok: true, ...snapshot, user: auth.user });
+    const snapshot = await refreshedSnapshot(auth.store.id);
+    return Response.json(storeStatePayload(snapshot, auth.user));
   } catch (err) {
     return errorResponse(err);
   }
@@ -98,9 +149,8 @@ export async function POST(request: Request) {
         throw new SarvamError("Demo reset is only available on the demo store.", 403, "demo_only");
       }
       await resetStoreToDemo(auth.store.id);
-      const refreshed = (await getStoreById(auth.store.id)) ?? auth.store;
-      const snapshot = await getStoreSnapshot(refreshed);
-      return Response.json({ ok: true, ...snapshot, user: auth.user });
+      const snapshot = await refreshedSnapshot(auth.store.id);
+      return Response.json(storeStatePayload(snapshot, auth.user));
     }
     throw new SarvamError("Unknown action.", 400, "unknown_action");
   } catch (err) {

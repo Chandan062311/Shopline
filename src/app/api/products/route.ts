@@ -29,6 +29,7 @@ export async function POST(request: Request) {
       lowStockAt?: number;
       category?: string;
       expiry?: string;
+      barcode?: string;
     };
     const name = (body.name ?? "").trim().slice(0, 120);
     if (!name) throw new SarvamError("Product name is required.", 400, "missing_name");
@@ -45,9 +46,10 @@ export async function POST(request: Request) {
       unit,
       price,
       stock,
-      lowStockAt: Math.max(1, Number(body.lowStockAt) || 1),
+      lowStockAt: Math.max(0, Number(body.lowStockAt) || 1),
       category: (body.category ?? "General").trim().slice(0, 60) || "General",
       expiry: /^\d{4}-\d{2}-\d{2}$/.test(body.expiry || "") ? body.expiry : undefined,
+      barcode: (body.barcode ?? "").trim().slice(0, 80) || undefined,
     });
     return Response.json({ ok: true, product });
   } catch (err) {

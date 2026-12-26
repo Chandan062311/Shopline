@@ -147,7 +147,7 @@ export default function Home() {
             Sarvam stack
           </a>
           <a href="#try" className="transition-colors hover:text-ink">
-            Try the demo
+            See how it works
           </a>
         </nav>
 
@@ -173,7 +173,7 @@ export default function Home() {
           <div>
             <div className="inline-flex flex-wrap items-center gap-2 rounded-full border-2 border-ink bg-cream px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.12em] text-ink shadow-[2px_2px_0_0_var(--ink)]">
               <span className="inline-block h-2 w-2 rounded-full bg-saffron" />
-              Sarvam AI Year-End Hackathon · Open Initiative
+              Voice-first order desk · Built on Sarvam AI
             </div>
 
             <h1 className="mt-5 text-[42px] font-extrabold leading-[0.98] tracking-[-0.03em] text-ink sm:text-[56px] lg:text-[64px]">
@@ -205,7 +205,7 @@ export default function Home() {
                 href="/demo"
                 className="inline-flex items-center gap-2 rounded-full border-2 border-ink bg-white px-5 py-3 text-[14px] font-extrabold text-ink shadow-[4px_4px_0_0_var(--ink)] transition-all hover:bg-mustard active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
               >
-                <Icon name="play" size={15} /> Try live demo
+                <Icon name="play" size={15} /> See sample shop
               </Link>
             </div>
             <p className="mt-3 text-[12px] font-semibold text-ink/50">
@@ -429,7 +429,7 @@ export default function Home() {
                 <h3 className="mt-3 text-[17px] font-extrabold tracking-tight">Ready to use it for your shop?</h3>
                 <p className="mt-2 text-[13px] leading-relaxed text-paper/70">
                   Create your shop account to get your own customer line, live dashboard, khata and
-                  stock. Or explore the seeded demo store first.
+                  stock. Or preview the sample shop first.
                 </p>
               </div>
               <div className="mt-4 flex flex-col gap-2">
@@ -443,34 +443,34 @@ export default function Home() {
                   href="/demo"
                   className="inline-flex items-center justify-center gap-1.5 rounded-full border border-white/25 px-4 py-2 text-[12px] font-bold text-paper/80 transition-colors hover:bg-white/10 hover:text-paper"
                 >
-                  Try the demo store
+                  Preview sample shop
                 </Link>
               </div>
             </article>
           </div>
         </section>
 
-        {/* Try the demo */}
+        {/* See how it works */}
         <section id="try" className="mx-auto w-full max-w-6xl px-5 pb-20">
           <div className="rounded-[28px] border-2 border-ink bg-[#FDF1CC] p-5 shadow-[6px_6px_0_0_var(--ink)] sm:p-8">
             <div className="grid gap-8 lg:grid-cols-[1fr_1.1fr] lg:items-center">
               <div>
                 <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-clay">
-                  60-second demo
+                  See how it works
                 </p>
                 <h2 className="mt-1 text-[26px] font-extrabold tracking-tight text-ink sm:text-[34px]">
                   Ek voice note, teen clicks, order placed.
                 </h2>
                 <p className="mt-3 max-w-lg text-[14px] leading-relaxed text-ink/65">
-                  Everything runs live against the Sarvam API — no mocked replies. Try the seeded
-                  demo console, or create your own shop account in under a minute.
+                  Everything runs live against the Sarvam API — no mocked replies. Preview the
+                  sample shop, or create your own shop account in under a minute.
                 </p>
                 <div className="mt-5 flex flex-wrap gap-2.5">
                   <Link
                     href="/demo"
                     className="inline-flex items-center gap-2 rounded-full border-2 border-ink bg-ink px-5 py-2.5 text-[13px] font-extrabold text-paper shadow-[3px_3px_0_0_var(--saffron)] transition-all hover:bg-forest active:translate-x-[2px] active:translate-y-[2px] active:shadow-none"
                   >
-                    Try the demo store <Icon name="arrow" size={15} />
+                    Preview sample shop <Icon name="arrow" size={15} />
                   </Link>
                   <Link
                     href="/login?mode=signup"
@@ -543,10 +543,20 @@ export default function Home() {
             </div>
           </div>
           <div className="text-[11px] font-semibold text-paper/55">
-            Built for the Sarvam AI Year-End Hackathon · Open Initiative
+            Built on Sarvam AI · Made for Indian kirana stores
           </div>
-          <div className="flex gap-1.5 text-[10px] font-semibold text-paper/50">
-            {["Saaras", "Bulbul", "Sarvam 105B", "Prism", "Sarvam Vision", "Mayura"].map((p) => (
+          <div className="flex flex-wrap gap-1.5 text-[10px] font-semibold text-paper/50">
+            {[
+              "Saaras",
+              "Bulbul",
+              "Sarvam 105B",
+              "Prism",
+              "Sarvam Vision",
+              "EmbeddingGemma 2",
+              "Gemma 4",
+              "Voice Agents",
+              "Mayura",
+            ].map((p) => (
               <span key={p} className="rounded-full border border-white/15 px-2 py-0.5">
                 {p}
               </span>

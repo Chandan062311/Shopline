@@ -35,7 +35,7 @@ export async function POST(request: Request) {
       name: name || "Shopkeeper",
       password,
       storeName,
-      seed: "catalog",
+      seed: "empty",
     });
     const token = await createSession(user.id, store.id);
     await setSessionCookie(token);
