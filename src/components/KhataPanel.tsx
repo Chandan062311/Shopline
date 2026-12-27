@@ -163,7 +163,7 @@ export function KhataPanel() {
       });
       let audio: string | undefined;
       try {
-        audio = await clientTts(res.message, reminderLang, storeSlug);
+        audio = await clientTts(res.message, reminderLang, storeSlug, { useVoiceClone: true });
       } catch {
         audio = undefined;
       }

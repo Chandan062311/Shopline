@@ -37,6 +37,8 @@ export interface SttResponse {
   language_code: string;
   language_probability?: number;
   language_info?: unknown;
+  raw_transcript?: string;
+  cleaned_by?: "dictate" | null;
 }
 
 export async function clientStt(
@@ -67,15 +69,38 @@ export async function clientStt(
 export async function clientTts(
   text: string,
   languageCode: LangCode,
-  storeSlug?: string
+  storeSlug?: string,
+  options?: { useVoiceClone?: boolean }
 ): Promise<string> {
   const res = await fetch("/api/sarvam/tts", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, languageCode, store: storeSlug }),
+    body: JSON.stringify({
+      text,
+      languageCode,
+      store: storeSlug,
+      useVoiceClone: Boolean(options?.useVoiceClone),
+    }),
   });
   const data = await parseJson<{ audio: string }>(res);
   return data.audio;
+}
+
+export async function clientCreateVoiceClone(blob: Blob, consent: boolean): Promise<{
+  ok: true;
+  voiceCloneReady: boolean;
+  voiceCloneLang?: string;
+}> {
+  const form = new FormData();
+  form.append("audio", blob, "shopkeeper-voice.wav");
+  form.append("consent", consent ? "true" : "false");
+  const res = await fetch("/api/voice-clone", { method: "POST", body: form });
+  return parseJson(res);
+}
+
+export async function clientDeleteVoiceClone(): Promise<{ ok: true; voiceCloneReady: boolean }> {
+  const res = await fetch("/api/voice-clone", { method: "DELETE" });
+  return parseJson(res);
 }
 
 /* ------------------------------------------------------------------ */

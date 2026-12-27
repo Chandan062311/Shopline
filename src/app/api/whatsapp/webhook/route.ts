@@ -1,6 +1,10 @@
 import crypto from "node:crypto";
 import { waitUntil } from "@vercel/functions";
-import { formatOrderAlertBlock, runConversationTurnBlock } from "@/lib/blocks";
+import {
+  formatOrderAlertBlock,
+  runConversationTurnBlock,
+  transcribeVoiceNoteBlock,
+} from "@/lib/blocks";
 import { formatMoney } from "@/lib/catalog";
 import { getAuthStoreByPhoneNumberIdSafe } from "@/lib/store-lookup";
 import {
@@ -15,7 +19,7 @@ import {
   claimWhatsAppInboundMessage,
   getStoreWhatsAppSecrets,
 } from "@/lib/repo";
-import { speechToText, textToSpeech } from "@/lib/sarvam";
+import { textToSpeech } from "@/lib/sarvam";
 import type { AuthStore } from "@/lib/auth";
 
 export const maxDuration = 60;
@@ -201,7 +205,7 @@ async function processPayload(
             const file = new File([new Uint8Array(media.buffer)], `whatsapp-voice.${ext}`, {
               type: media.mimeType,
             });
-            const stt = await speechToText(file);
+            const stt = await transcribeVoiceNoteBlock({ store, audio: file });
             messageText = (stt.transcript || "").trim();
             detectedLang = stt.language_code || null;
             kind = "voice";

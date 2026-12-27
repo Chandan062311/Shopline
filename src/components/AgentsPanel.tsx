@@ -178,7 +178,7 @@ export function AgentsPanel() {
     const key = actionKey(idx);
     setExtras((prev) => ({ ...prev, [key]: { ...prev[key], busy: true, error: undefined } }));
     try {
-      const audio = await clientTts(text, ownerLang, storeSlug);
+      const audio = await clientTts(text, ownerLang, storeSlug, { useVoiceClone: true });
       setExtras((prev) => ({ ...prev, [key]: { ...prev[key], busy: false, audio } }));
     } catch (err) {
       setExtras((prev) => ({

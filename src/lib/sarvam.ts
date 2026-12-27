@@ -156,6 +156,61 @@ export async function speechToText(audio: File, languageCode?: string): Promise<
 }
 
 /* ------------------------------------------------------------------ */
+/* Dictate — clean, finished text from speech                          */
+/* ------------------------------------------------------------------ */
+
+export interface DictateResult {
+  text: string;
+  transcript?: string;
+  degraded?: string | null;
+  corrections?: { heard?: string; wrote?: string; source?: string }[];
+  language_code?: string;
+  usage?: { audio_duration_s?: number; words?: number };
+}
+
+function dictateLanguageCode(code?: string | null): string {
+  if (!code || code === "auto") return "auto";
+  if (code === "od-IN" || code === "or") return "or-IN";
+  return code;
+}
+
+export async function dictateSpeech(
+  audio: File,
+  options?: {
+    languageCode?: string | null;
+    vocabulary?: string[];
+    mode?: "codemix" | "transcribe" | "translit" | "verbatim";
+  }
+): Promise<DictateResult> {
+  const normalized = normalizeSttFile(audio);
+  const form = new FormData();
+  form.append("file", normalized.blob, normalized.name);
+  form.append("language_code", dictateLanguageCode(options?.languageCode));
+  if (options?.mode) form.append("mode", options.mode);
+  if (options?.vocabulary?.length) {
+    const seen = new Set<string>();
+    const vocab = options.vocabulary
+      .map((word) => word.trim())
+      .filter((word) => {
+        if (!word) return false;
+        const key = word.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, 80)
+      .map((word) => ({ word }));
+    if (vocab.length > 0) form.append("vocabulary", JSON.stringify(vocab));
+  }
+  const res = await sarvamFetch("/v2/dictate", {
+    method: "POST",
+    headers: authHeaders(),
+    body: form,
+  });
+  return (await res.json()) as DictateResult;
+}
+
+/* ------------------------------------------------------------------ */
 /* Bulbul v4 Flash — Text to speech                                    */
 /* ------------------------------------------------------------------ */
 
@@ -195,6 +250,98 @@ export async function textToSpeech({
   const b64 = data.audios?.[0];
   if (!b64) throw new SarvamError("Text to speech returned no audio.", 502, "empty_audio");
   return { audio: `data:audio/mpeg;base64,${b64}`, requestId: data.request_id };
+}
+
+/* ------------------------------------------------------------------ */
+/* Content Studio — Instant voice cloning                              */
+/* ------------------------------------------------------------------ */
+
+function voiceCloneLanguage(code?: string | null): string {
+  if (!code) return "hi-IN";
+  if (code === "od-IN") return "or-IN";
+  return code;
+}
+
+export async function createClonedVoice({
+  file,
+  name,
+  languageCode,
+}: {
+  file: File;
+  name: string;
+  languageCode?: string | null;
+}): Promise<{ voiceId: string; referenceText?: string }> {
+  const normalized = normalizeSttFile(file);
+  const form = new FormData();
+  form.append("file", normalized.blob, normalized.name);
+  form.append("name", name.trim().slice(0, 80) || "Shopline shopkeeper voice");
+  form.append("language", voiceCloneLanguage(languageCode));
+  form.append("remove_background_noise", "true");
+  const res = await sarvamFetch("/voices/create", {
+    method: "POST",
+    headers: authHeaders(),
+    body: form,
+  });
+  const data = (await res.json()) as {
+    data?: { voice_id?: string; reference_text?: string; id?: string };
+    voice_id?: string;
+    id?: string;
+  };
+  const voiceId = data.data?.voice_id || data.voice_id || data.data?.id || data.id || "";
+  if (!voiceId) throw new SarvamError("Voice could not be saved. Please try another recording.", 502, "voice_clone_failed");
+  return { voiceId, referenceText: data.data?.reference_text };
+}
+
+function audioDataUri(base64: string): string {
+  try {
+    const head = Buffer.from(base64.slice(0, 24), "base64");
+    const ascii = head.toString("ascii", 0, 4);
+    if (ascii === "RIFF") return `data:audio/wav;base64,${base64}`;
+    if (ascii.startsWith("OggS")) return `data:audio/ogg;base64,${base64}`;
+    if (head[0] === 0xff || head.toString("ascii", 0, 3) === "ID3") {
+      return `data:audio/mpeg;base64,${base64}`;
+    }
+  } catch {
+    // fall through to wav
+  }
+  return `data:audio/wav;base64,${base64}`;
+}
+
+export async function synthesizeClonedVoice({
+  voiceId,
+  text,
+  languageCode,
+}: {
+  voiceId: string;
+  text: string;
+  languageCode?: string | null;
+}): Promise<{ audio: string }> {
+  const clean = text.trim().slice(0, 1000);
+  if (!clean) throw new SarvamError("No text to speak.", 400, "empty_text");
+  const form = new FormData();
+  form.append("voice_id", voiceId);
+  form.append("text", clean);
+  form.append("language_code", voiceCloneLanguage(languageCode));
+  const res = await sarvamFetch("/voices/clone", {
+    method: "POST",
+    headers: authHeaders(),
+    body: form,
+  });
+  const data = (await res.json()) as {
+    audio_b64?: string;
+    audio?: string;
+    data?: { audio_b64?: string; audio?: string };
+  };
+  const b64 = data.audio_b64 || data.audio || data.data?.audio_b64 || data.data?.audio || "";
+  if (!b64) throw new SarvamError("Cloned voice returned no audio.", 502, "empty_audio");
+  return { audio: audioDataUri(b64) };
+}
+
+export async function deleteClonedVoice(voiceId: string): Promise<void> {
+  await sarvamFetch(`/voices/delete/${encodeURIComponent(voiceId)}`, {
+    method: "DELETE",
+    headers: authHeaders(),
+  });
 }
 
 /* ------------------------------------------------------------------ */

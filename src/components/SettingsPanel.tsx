@@ -4,12 +4,16 @@ import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  clientCreateVoiceClone,
+  clientDeleteVoiceClone,
   clientResetDemo,
   clientUpdateStore,
   clientVoiceAgentSimulate,
   clientWhatsAppCheck,
   clientWhatsAppSimulate,
 } from "@/lib/client";
+import { encodeWav } from "@/lib/audio-wav";
+import { useRecorder } from "@/lib/use-recorder";
 import { LANGS } from "@/lib/language";
 import { useStoreData } from "@/lib/store-context";
 import type { LangCode } from "@/lib/types";
@@ -62,6 +66,10 @@ export function SettingsPanel() {
   const [callResult, setCallResult] = useState<SimResult | null>(null);
   const [callError, setCallError] = useState<string | null>(null);
   const [rotating, setRotating] = useState(false);
+
+  const recorder = useRecorder();
+  const [voiceConsent, setVoiceConsent] = useState(false);
+  const [voiceBusy, setVoiceBusy] = useState<"upload" | "remove" | null>(null);
 
   if (!state) return null;
 
@@ -249,6 +257,62 @@ export function SettingsPanel() {
     }
   }
 
+  async function saveVoiceBlob(blob: Blob) {
+    setNotice(null);
+    setError(null);
+    if (!voiceConsent) {
+      setError("Tick the consent box before saving your voice.");
+      return;
+    }
+    setVoiceBusy("upload");
+    try {
+      const wav = await encodeWav(blob, 15);
+      if (wav.duration < 5) {
+        throw new Error("Record at least 5 seconds — 10 to 15 seconds works best.");
+      }
+      await clientCreateVoiceClone(wav.blob, true);
+      await refresh();
+      setNotice("Your voice is saved. Khata reminders will now play in your voice.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save your voice.");
+    } finally {
+      setVoiceBusy(null);
+    }
+  }
+
+  async function toggleVoiceRecord() {
+    setError(null);
+    if (recorder.recording) {
+      const blob = await recorder.stopAndGet();
+      if (blob) await saveVoiceBlob(blob);
+      return;
+    }
+    await recorder.start();
+  }
+
+  async function handleVoiceUpload(file: File | null) {
+    if (!file) return;
+    await saveVoiceBlob(file);
+  }
+
+  async function removeVoiceClone() {
+    if (!window.confirm("Remove your saved voice? Reminders will go back to the standard Sarvam voice.")) {
+      return;
+    }
+    setNotice(null);
+    setError(null);
+    setVoiceBusy("remove");
+    try {
+      await clientDeleteVoiceClone();
+      await refresh();
+      setNotice("Saved voice removed. Reminders will use the standard Sarvam voice.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not remove your saved voice.");
+    } finally {
+      setVoiceBusy(null);
+    }
+  }
+
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
     router.replace("/login?mode=signin");
@@ -334,6 +398,129 @@ export function SettingsPanel() {
           </label>
         </div>
         {savingProfile && <p className="mt-2 text-[11px] font-semibold text-ink/45">Saving…</p>}
+      </section>
+
+      {/* Shopkeeper voice for reminders */}
+      <section className="rounded-2xl border-2 border-ink/10 bg-white p-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span
+              className={`grid h-8 w-8 place-items-center rounded-xl border-2 border-ink ${
+                state.voiceCloneReady ? "bg-[#DFF1E7] text-forest" : "bg-[#FDF1CC] text-clay"
+              }`}
+            >
+              <Icon name="mic" size={16} />
+            </span>
+            <div>
+              <h3 className="text-[14px] font-extrabold text-ink">Your voice for reminders</h3>
+              <p className="text-[11.5px] text-ink/50">
+                Record 10–15 seconds of your own voice once. Khata and udhaar reminders will then
+                speak in your voice through Sarvam Content Studio — with the standard voice as a
+                fallback.
+              </p>
+            </div>
+          </div>
+          <span
+            className={[
+              "rounded-full border px-2.5 py-1 text-[10.5px] font-extrabold uppercase tracking-wide",
+              state.voiceCloneReady
+                ? "border-forest/25 bg-[#DFF1E7] text-forest"
+                : "border-ink/15 bg-cream text-ink/50",
+            ].join(" ")}
+          >
+            {state.voiceCloneReady ? "Saved" : "Optional"}
+          </span>
+        </div>
+
+        {isDemo ? (
+          <p className="mt-3 rounded-xl border border-ink/10 bg-cream/60 p-2.5 text-[11.5px] leading-relaxed text-ink/55">
+            Demo uses the shared shop console. Create your own shop to save your own voice for
+            reminders.
+          </p>
+        ) : (
+          <>
+            <div className="mt-3 rounded-xl border border-ink/10 bg-cream/60 p-2.5 text-[11.5px] leading-relaxed text-ink/60">
+              <b className="text-ink/75">Speak naturally for 10–15 seconds</b> — like you would while
+              reminding a customer to pay. Quiet room, one speaker. The clip should contain only
+              your voice, and you can re-record or replace it any time.
+            </div>
+
+            <label className="mt-3 flex items-start gap-2 text-[11.5px] leading-relaxed text-ink/65">
+              <input
+                type="checkbox"
+                checked={voiceConsent}
+                onChange={(e) => setVoiceConsent(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[var(--forest)]"
+              />
+              <span>
+                I confirm this is my own voice and I allow Shopline to use a cloned copy of it for
+                this shop&apos;s payment reminders.
+              </span>
+            </label>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void toggleVoiceRecord()}
+                disabled={voiceBusy !== null || recorder.status === "requesting"}
+                className={[
+                  "inline-flex items-center gap-1.5 rounded-full border-2 border-ink px-4 py-1.5 text-[12px] font-extrabold transition-colors disabled:opacity-45",
+                  recorder.recording
+                    ? "bg-clay text-white hover:bg-clay/90"
+                    : "bg-ink text-paper hover:bg-forest",
+                ].join(" ")}
+              >
+                <Icon name={recorder.recording ? "stop" : "mic"} size={13} />
+                {voiceBusy === "upload"
+                  ? "Saving…"
+                  : recorder.recording
+                  ? `Stop & save (${recorder.seconds}s)`
+                  : state.voiceCloneReady
+                  ? "Record a new sample"
+                  : "Record 10–15s sample"}
+              </button>
+
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-ink/20 bg-white px-4 py-1.5 text-[12px] font-bold text-ink/70 hover:border-ink/40">
+                <Icon name="upload" size={13} />
+                <span>{voiceBusy === "upload" ? "Saving…" : "Upload recording"}</span>
+                <input
+                  type="file"
+                  accept="audio/*"
+                  className="hidden"
+                  disabled={voiceBusy !== null}
+                  onChange={(e) => {
+                    void handleVoiceUpload(e.target.files?.[0] ?? null);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+
+              {state.voiceCloneReady && (
+                <button
+                  type="button"
+                  onClick={() => void removeVoiceClone()}
+                  disabled={voiceBusy !== null}
+                  className="rounded-full border border-ink/20 bg-white px-4 py-1.5 text-[12px] font-bold text-clay hover:border-clay/50 disabled:opacity-45"
+                >
+                  {voiceBusy === "remove" ? "Removing…" : "Remove my voice"}
+                </button>
+              )}
+            </div>
+
+            {recorder.error && (
+              <p className="mt-2 text-[11.5px] font-semibold text-clay">{recorder.error}</p>
+            )}
+            {state.voiceCloneReady && (
+              <p className="mt-2 text-[11.5px] font-semibold text-forest">
+                Your voice is saved — new Khata and Agents reminders will use it automatically.
+              </p>
+            )}
+            <p className="mt-2 text-[10.5px] leading-relaxed text-ink/45">
+              Recordings are converted to a clean WAV clip in your browser, then sent directly to
+              Sarvam Content Studio. You can remove your voice at any time.
+            </p>
+          </>
+        )}
       </section>
 
       {/* WhatsApp setup */}

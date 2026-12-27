@@ -24,6 +24,8 @@ export interface AuthStore {
   whatsappAccessTokenSet: boolean;
   whatsappAppSecretSet: boolean;
   voiceAgentToken: string | null;
+  voiceCloneId: string | null;
+  voiceCloneLang: string | null;
 }
 
 export interface AuthContext {
@@ -109,6 +111,8 @@ interface StoreAuthRow {
   whatsapp_access_token_enc?: string | null;
   whatsapp_app_secret_enc?: string | null;
   voice_agent_token?: string | null;
+  voice_clone_id?: string | null;
+  voice_clone_lang?: string | null;
 }
 
 export function mapAuthStore(row: StoreAuthRow): AuthStore {
@@ -124,6 +128,8 @@ export function mapAuthStore(row: StoreAuthRow): AuthStore {
     whatsappAccessTokenSet: Boolean(row.whatsapp_access_token_enc),
     whatsappAppSecretSet: Boolean(row.whatsapp_app_secret_enc),
     voiceAgentToken: row.voice_agent_token || null,
+    voiceCloneId: row.voice_clone_id || null,
+    voiceCloneLang: row.voice_clone_lang || null,
   };
 }
 

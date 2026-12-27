@@ -33,6 +33,8 @@ interface StoreRow {
   whatsapp_access_token_enc?: string | null;
   whatsapp_app_secret_enc?: string | null;
   voice_agent_token?: string | null;
+  voice_clone_id?: string | null;
+  voice_clone_lang?: string | null;
   created_at: unknown;
   updated_at?: unknown;
 }
@@ -144,6 +146,8 @@ export function mapStore(row: StoreRow): AuthStore {
     whatsappAccessTokenSet: Boolean(row.whatsapp_access_token_enc),
     whatsappAppSecretSet: Boolean(row.whatsapp_app_secret_enc),
     voiceAgentToken: row.voice_agent_token || null,
+    voiceCloneId: row.voice_clone_id || null,
+    voiceCloneLang: row.voice_clone_lang || null,
   };
 }
 
@@ -395,6 +399,24 @@ export async function updateStoreWhatsAppSecrets(
   await q(`update stores set ${sets.join(", ")} where id = $1`, params);
 }
 
+export async function updateStoreVoiceClone(
+  storeId: string,
+  voiceId: string | null,
+  lang: string | null = null
+): Promise<AuthStore | null> {
+  const row = await q1<StoreRow>(
+    `update stores
+     set voice_clone_id = $2::text,
+         voice_clone_lang = $3::text,
+         voice_clone_created_at = case when $2::text is null then null else now() end,
+         updated_at = now()
+     where id = $1
+     returning *`,
+    [storeId, voiceId, lang]
+  );
+  return row ? mapStore(row) : null;
+}
+
 export interface StoreSettingsPatch {
   name?: string;
   ownerLang?: LangCode;
@@ -557,6 +579,9 @@ export async function resetStoreToDemo(storeId: string): Promise<void> {
          whatsapp_notify_number = null,
          whatsapp_access_token_enc = null,
          whatsapp_app_secret_enc = null,
+         voice_clone_id = null,
+         voice_clone_lang = null,
+         voice_clone_created_at = null,
          updated_at = now()
      where id = $1`,
     [storeId]

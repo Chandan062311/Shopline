@@ -1,6 +1,7 @@
 import { clientIp, getAuth } from "@/lib/auth";
 import { checkRateLimit, getStoreBySlug } from "@/lib/repo";
-import { errorResponse, SarvamError, speechToText } from "@/lib/sarvam";
+import { transcribeVoiceNoteBlock } from "@/lib/blocks";
+import { errorResponse, SarvamError } from "@/lib/sarvam";
 
 export const maxDuration = 60;
 
@@ -22,11 +23,12 @@ export async function POST(request: Request) {
     // scoped to a real store. Rate-limit by IP to prevent abuse of the Sarvam key.
     const storeParam = form.get("store");
     const auth = await getAuth();
-    if (!auth) {
+    let store = auth?.store ?? null;
+    if (!store) {
       if (typeof storeParam !== "string" || !storeParam) {
         return Response.json({ error: "Please sign in to continue." }, { status: 401 });
       }
-      const store = await getStoreBySlug(storeParam);
+      store = await getStoreBySlug(storeParam);
       if (!store) return Response.json({ error: "Store not found." }, { status: 404 });
     }
     const limit = await checkRateLimit(`stt:${clientIp(request)}`, 45, 60);
@@ -36,7 +38,7 @@ export async function POST(request: Request) {
 
     const language = form.get("language");
     const languageCode = typeof language === "string" ? language : undefined;
-    const result = await speechToText(audio, languageCode);
+    const result = await transcribeVoiceNoteBlock({ store, audio, languageCode });
     return Response.json(result);
   } catch (err) {
     return errorResponse(err);

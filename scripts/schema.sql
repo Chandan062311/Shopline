@@ -17,6 +17,9 @@ CREATE TABLE IF NOT EXISTS stores (
   whatsapp_number text,
   whatsapp_phone_number_id text,
   whatsapp_notify_number text,
+  voice_clone_id text,
+  voice_clone_lang text,
+  voice_clone_created_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -146,3 +149,9 @@ CREATE TABLE IF NOT EXISTS whatsapp_inbound_messages (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS whatsapp_inbound_created_idx ON whatsapp_inbound_messages(created_at);
+
+
+-- Content Studio instant voice cloning for shopkeeper reminders (idempotent for existing DBs)
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS voice_clone_id text;
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS voice_clone_lang text;
+ALTER TABLE stores ADD COLUMN IF NOT EXISTS voice_clone_created_at timestamptz;

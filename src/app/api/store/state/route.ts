@@ -32,6 +32,8 @@ function storeStatePayload(snapshot: StoreSnapshot, user: AuthUser) {
     whatsappEnvFallback: Boolean(envToken && envPhoneId),
     whatsappWebhookVerifyToken: process.env.WHATSAPP_VERIFY_TOKEN || "",
     whatsappWebhookVerifyConfigured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN),
+    voiceCloneReady: Boolean(store.voiceCloneId),
+    voiceCloneLang: store.voiceCloneLang,
   };
 }
 

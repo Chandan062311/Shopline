@@ -12,6 +12,8 @@ export interface StoreInfo {
   whatsappAccessTokenSet?: boolean;
   whatsappAppSecretSet?: boolean;
   voiceAgentToken?: string | null;
+  voiceCloneReady?: boolean;
+  voiceCloneLang?: string | null;
 }
 
 export interface StoreUser {
@@ -33,6 +35,8 @@ export interface StoreSnapshotPayload {
   whatsappEnvFallback?: boolean;
   whatsappWebhookVerifyToken?: string;
   whatsappWebhookVerifyConfigured?: boolean;
+  voiceCloneReady?: boolean;
+  voiceCloneLang?: string | null;
 }
 
 export interface StockMovement {
