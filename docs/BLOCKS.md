@@ -60,3 +60,12 @@ Existing blocks: `daily_brief`, `order_triage`, `khata_followup`, `restock_plan`
 - Customer questions mid-draft are answered without losing the draft or looping.
 - Plain “no” cancels; stale/deleted draft products are sanitised before each turn.
 - Unknown-item suggestions come from in-stock catalog items, never hard-coded sample products.
+
+
+## Customers CRM block
+
+- `upsertCustomerContact` — captures every WhatsApp/call contact automatically (name, phone, language, channel, last contact) when a conversation starts or an order is placed.
+- `listCustomers` / `getCustomerDetail` / `updateCustomer` — aggregate order count, spend, last order, udhaar and chat history; editable notes, tags, name and promotional opt-in.
+- `notifyCustomerOrderStatus` — sends an order-status WhatsApp update through the Shopline line in the customer's language when the shopkeeper advances an order; logs the message in the customer conversation.
+- `sendManualCustomerMessage` — sends a one-to-one WhatsApp reply from the shopkeeper's Customers tab and records it in the shared conversation.
+- `/api/customers` endpoints are store-authenticated, so the same customer book plugs into web, WhatsApp and phone channels.

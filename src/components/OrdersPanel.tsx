@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { clientUpdateOrderStatus } from "@/lib/client";
 import { formatMoney, qtyLabel } from "@/lib/catalog";
 import { getLang } from "@/lib/language";
@@ -45,6 +46,7 @@ function clockTime(ts: number): string {
 
 export function OrdersPanel() {
   const { data: state, refresh } = useStoreData();
+  const [notice, setNotice] = useState<string | null>(null);
   if (!state) return null;
 
   const orders = [...state.orders].sort((a, b) => b.createdAt - a.createdAt);
@@ -53,8 +55,12 @@ export function OrdersPanel() {
     const action = NEXT_ACTION[order.status];
     if (!action) return;
     try {
-      await clientUpdateOrderStatus(order.id, action.next);
+      const res = await clientUpdateOrderStatus(order.id, action.next);
       await refresh();
+      if (res.notified) {
+        setNotice(`${order.code} update sent to ${order.customerName} on WhatsApp.`);
+        setTimeout(() => setNotice(null), 3800);
+      }
     } catch {
       // Keep current status if the update failed; provider refresh will resync.
     }
@@ -73,6 +79,12 @@ export function OrdersPanel() {
           {orders.length} orders
         </span>
       </div>
+
+      {notice && (
+        <p className="flex items-center gap-1.5 rounded-xl border border-forest/25 bg-[#EEF5EF] px-3 py-2 text-[12px] font-semibold text-forest">
+          <Icon name="check" size={13} /> {notice}
+        </p>
+      )}
 
       {orders.length === 0 && (
         <div className="rounded-2xl border-2 border-dashed border-ink/15 bg-white/60 p-8 text-center">

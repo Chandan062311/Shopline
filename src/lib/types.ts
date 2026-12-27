@@ -200,3 +200,29 @@ export interface RestockDraftResult {
   supplierLang: LangCode;
   items: { name: string; orderQty: number; unit: string }[];
 }
+
+export interface Customer {
+  id: string;
+  phone: string;
+  name: string;
+  whatsappName?: string;
+  lang?: LangCode;
+  channel: string;
+  notes?: string;
+  tags: string[];
+  marketingOptIn: boolean;
+  createdAt: number;
+  lastContactAt: number;
+  ordersCount: number;
+  totalSpent: number;
+  lastOrderAt?: number;
+  lastOrderCode?: string;
+  pendingKhata: number;
+}
+
+export interface CustomerDetail {
+  customer: Customer;
+  orders: Order[];
+  khata: KhataEntry[];
+  messages: ChatMessage[];
+}

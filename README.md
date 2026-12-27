@@ -30,6 +30,11 @@
   <em>▶ Shopline 2.0 — feature showcase (58s, vertical) · <a href="docs/media/shopline-video2.mp4">watch the video</a> · <a href="docs/media/shopline-video2-cover.jpg">intro cover</a></em>
 </p>
 
+<p align="center">
+  <a href="docs/media/shopline-video3.mp4"><img src="docs/media/shopline-video3-cover.jpg" alt="Shopline 2.1 — zero-setup WhatsApp line and customer book" width="72%" /></a><br/>
+  <em>▶ Shopline 2.1 — zero-setup WhatsApp line + Customers CRM (58s, vertical) · <a href="docs/media/shopline-video3.mp4">watch the video</a> · <a href="docs/media/shopline-video3-cover-chat.jpg">chat cover</a> · <a href="docs/media/shopline-video3-cover-crm.jpg">CRM cover</a></em>
+</p>
+
 ---
 
 ## The pitch
@@ -79,15 +84,15 @@ Built for the **Sarvam AI Year-End Hackathon** — Open Initiative track.
 | Where | Try this | What it shows |
 |---|---|---|
 | **Settings → Your Shopline WhatsApp line** | Copy or open your prefilled wa.me link and shop code | The shared Shopline number assigned to every shop, with automatic routing to your shop |
-| **Settings → Channels → WhatsApp simulator** | Send “2 kg atta aur 1 doodh bhej do” or any order text | The production WhatsApp ordering flow — options, clarifications, confirmation — before connecting a real number |
+| **Settings → Test WhatsApp ordering** | Send “2 kg atta aur 1 doodh bhej do” or any order text | The same WhatsApp ordering brain customers get — options, clarifications, confirmation and a real order |
 | **Settings → Channels → Test customer window** | Open the labelled test window on your phone | The shopkeeper's own-device test of voice ordering; customers are served on WhatsApp and phone calls |
 | **Stock → QR label / QR scan** | Print a product QR label, then scan it with the phone camera or enter the code | Stock in/out, exact counts and a running stock activity log with source and reason |
 | **Stock → Scan product photo** | Upload a pack or price-tag photo | Gemma 4 vision reads it into a reviewable catalog row |
 | **Agents → Daily shop brief / Ask your agent** | Run a brief or ask a free-form question about live orders, stock, expiry and credit | Agents read real store data, show each step, and return approval-gated actions |
 | **Agents → Cowork handoff brief** | Copy or download the brief | A ready-to-use agent brief for Sarvam Cowork workflows |
 | **Settings → Your voice for reminders** | Record or upload a 10–15 second consent clip | Saves your cloned voice through Content Studio; Khata and Agents reminders then play in your own voice (with standard voice fallback) |
-| **Settings → Channels → Test connection** | Save WhatsApp credentials, then run the check | Confirms the connected WhatsApp Business number and flags missing setup items |
-| **Orders** | Toggle order stages: New → Packing → Out for delivery → Delivered | Live order pipeline with Call and WhatsApp shortcuts on customer orders |
+| **Orders** | Toggle order stages: New → Packing → Out for delivery → Delivered | Live order pipeline; the customer gets a WhatsApp status update automatically |
+| **Customers** | Search a saved WhatsApp contact, open their profile, add notes/tags, send a manual WhatsApp reply, view orders, udhaar and recent chat | Automatic customer book + relationship history from your Shopline line |
 
 ---
 
@@ -97,8 +102,9 @@ Built for the **Sarvam AI Year-End Hackathon** — Open Initiative track.
 - **One order brain across channels** — WhatsApp voice notes and text, phone calls through Voice Agents, and the web test window all share the same conversation, draft, clarification and checkout logic.
 - **Shop accounts + multi-device store** — create your store, sign in from any device, and keep orders, khata, stock and conversations in sync on a server-backed Postgres store.
 - **Shareable customer line** — every shop gets its own customer link; customers can order from the link without installing an app.
-- **Shopline shared WhatsApp line** — every shop gets an assigned Shopline WhatsApp line automatically once the platform number is connected. Each shop has a prefilled WhatsApp link carrying its shop code; incoming messages are routed to the right shop by that code or the customer's last active shop, and replies and owner alerts go out from the same number. Connecting a shop's own WhatsApp Business number remains optional.
-- **WhatsApp ordering** — customers send voice notes or text; Shopline replies in their language, offers tappable options, handles follow-ups, logs orders with a WhatsApp badge and can alert the owner. Shops automatically use the shared Shopline WhatsApp line with their own link and shop code; they can optionally connect their own WhatsApp Business number from Channels — credentials are encrypted at rest, a **Test connection** check validates the setup, and a built-in simulator lets you try the flow before connecting Meta. Owner alerts outside the 24-hour window can use an approved WhatsApp template.
+- **Shopline shared WhatsApp line — zero setup** — every new shop gets an assigned Shopline WhatsApp line automatically on signup. Settings shows the number, a prefilled WhatsApp link and the shop code; customers tap the link to order and messages route to the right shop. Replies and owner alerts go out from the branded Shopline WhatsApp profile (logo, about, description and website). Shopkeepers never touch Meta credentials, tokens or webhooks.
+- **Customer book & relationships (CRM)** — every WhatsApp and phone contact is saved automatically with name, phone, language, order count, total spend, last order, udhaar balance, notes, tags and promotional opt-in. The mobile **Customers** tab gives a searchable contact book with order history, recent WhatsApp chat, one-tap Call and WhatsApp, manual replies from the Shopline line, and instant order-status updates sent to the customer when the shopkeeper advances an order (New → Packing → Out for delivery → Delivered). STOP/START replies manage promotional opt-in.
+- **WhatsApp ordering** — customers send voice notes or text; Shopline replies in their language, offers tappable options, handles follow-ups, logs orders with a WhatsApp badge and can alert the owner. Every shop uses the assigned Shopline WhatsApp line with its own link and shop code — no Meta app, verify token or webhook setup for the shopkeeper. A built-in simulator and Test customer window let you test the flow instantly from the console.
 - **Phone orders with Sarvam Voice Agents** — a shop-scoped order tool, copyable agent instructions and a simulator let a Sarvam Voice Agents (Samvaad) phone agent take order calls and save them into the same console with a Phone call badge. Live telephony uses your own Samvaad number/telephony setup.
 - **Shopline Agents** — daily shop brief, order triage, khata recovery, restock planning and a free-form “Ask your agent”: agents work over live orders, stock, expiry and credit, show each tool step, speak the brief, and return approval-gated actions — apply order statuses, draft/copy/speak khata reminders, and draft or translate supplier orders. A downloadable Cowork handoff brief is included.
 - **Ask your store** — the shopkeeper can ask questions by voice and hear answers from live orders, revenue, khata, stock and expiry.
@@ -130,7 +136,8 @@ flowchart LR
 2. Shopline transcribes the voice note with Saaras, cleans it with Dictate + catalog vocabulary, understands the order against the shop's own products, asks a clarifying question when needed, and confirms the total.
 3. A confirmed order is saved with its channel and conversation, decrements stock and appears on the shopkeeper's console.
 4. The shopkeeper can run the counter by voice too: ask the shop, write khata, send reminders, turn a rate list into stock, scan QR labels and draft supplier orders.
-5. Shopline Agents turn live store data into a morning brief, triage suggestions and approval-gated actions for the shopkeeper to apply.
+5. Every contact is saved to the shop's **Customers** book — with order history, udhaar, notes, tags and opt-in — so the shopkeeper can follow up, send a WhatsApp reply and notify the customer as the order moves.
+6. Shopline Agents turn live store data into a morning brief, triage suggestions and approval-gated actions for the shopkeeper to apply.
 
 ---
 
@@ -181,7 +188,7 @@ cd shopline
 cp .env.example .env.local
 # set SARVAM_API_KEY (https://indus.sarvam.ai/key-management)
 # and DATABASE_URL (Postgres connection string, sslmode=require)
-# optional: WhatsApp credentials are entered per shop in Channels after signup;
+# optional: the platform shared Shopline WhatsApp line is configured in server env;
 # the WhatsApp simulator and Test customer window work without any Meta setup
 
 npm install
@@ -203,7 +210,7 @@ npm run build       # production build
 - **Stack:** Next.js 16, React 19, TypeScript, Tailwind CSS 4, Postgres (Neon), deployed on Vercel.
 - **Demo store:** a fictional shop (`Sharma Kirana Store`) is seeded with a realistic kirana catalog, sample orders and khata. **Settings → Reset demo data** restores the seed and clears saved channel credentials.
 - **Real shops:** new accounts start clean with an empty catalog and a 3-step setup checklist (add products, connect channels, try the test window). Store data — products, orders, khata, stock activity and conversations — persists in Postgres and syncs across devices.
-- **Channels:** customers order on the **Shopline WhatsApp line** assigned to every shop (or a shop's own connected WhatsApp Business number) or the **phone line** (Voice Agents); the shareable customer link and console **Test customer window** are for web fallback/testing. Own WhatsApp credentials are entered per shop in Channels and encrypted at rest. Real phone calls use your own Samvaad Voice Agents number/telephony setup.
+- **Channels:** customers order on the **Shopline WhatsApp line** assigned automatically to every shop, or the **phone line** (Voice Agents); the shareable customer link and console **Test customer window** are for web fallback/testing. The WhatsApp profile is branded by the platform (Shopline logo, about, description, website); replies include the shop name. Real phone calls use your own Samvaad Voice Agents number/telephony setup.
 - **Voice reminders:** voice cloning is opt-in and available only on real shop accounts. The browser converts the clip to WAV, the clip is sent to Sarvam Content Studio, and “Remove my voice” deletes the saved voice. Demo never stores a personal voice.
 - **Languages:** 10 Indian languages plus English in the app; speech transcription and document reading cover additional languages supported by Sarvam models.
 

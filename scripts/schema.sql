@@ -165,3 +165,22 @@ CREATE TABLE IF NOT EXISTS whatsapp_shared_routes (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS whatsapp_shared_routes_updated_idx ON whatsapp_shared_routes(updated_at);
+
+-- Customer relationships (CRM): every WhatsApp/phone contact per store, enriched from orders & khata
+CREATE TABLE IF NOT EXISTS customers (
+  id text PRIMARY KEY,
+  store_id text NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+  phone text NOT NULL,
+  name text NOT NULL DEFAULT '',
+  whatsapp_name text,
+  lang text,
+  channel text NOT NULL DEFAULT 'whatsapp',
+  notes text,
+  tags jsonb NOT NULL DEFAULT '[]'::jsonb,
+  marketing_opt_in boolean NOT NULL DEFAULT true,
+  last_contact_at timestamptz NOT NULL DEFAULT now(),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (store_id, phone)
+);
+CREATE INDEX IF NOT EXISTS customers_store_last_idx ON customers(store_id, last_contact_at DESC);

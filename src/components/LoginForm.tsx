@@ -268,8 +268,8 @@ export function LoginForm({ initialMode }: { initialMode: Mode }) {
                 </button>
                 {mode === "signup" && (
                   <p className="text-center text-[11px] text-ink/45">
-                    Starts clean with your own catalog — add products from the Stock tab right after
-                    signup. Your customer link is ready immediately.
+                    Starts clean with your own catalog and your own Shopline WhatsApp line link —
+                    add products from the Stock tab and share your line right after signup.
                   </p>
                 )}
               </form>

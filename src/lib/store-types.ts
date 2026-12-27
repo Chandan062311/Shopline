@@ -29,12 +29,6 @@ export interface StoreSnapshotPayload {
   orders: Order[];
   khata: KhataEntry[];
   user: StoreUser;
-  whatsappConfigured?: boolean;
-  whatsappAccessTokenSet?: boolean;
-  whatsappAppSecretSet?: boolean;
-  whatsappEnvFallback?: boolean;
-  whatsappWebhookVerifyToken?: string;
-  whatsappWebhookVerifyConfigured?: boolean;
   voiceCloneReady?: boolean;
   voiceCloneLang?: string | null;
   sharedWhatsApp?: {

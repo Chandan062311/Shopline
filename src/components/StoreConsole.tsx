@@ -10,6 +10,7 @@ import type { LangCode } from "@/lib/types";
 import { AskBar } from "./AskBar";
 import { AgentsPanel } from "./AgentsPanel";
 import { CustomerChat } from "./CustomerChat";
+import { CustomersPanel } from "./CustomersPanel";
 import { Icon, type IconName } from "./icons";
 import { KhataPanel } from "./KhataPanel";
 import { OrdersPanel } from "./OrdersPanel";
@@ -17,10 +18,11 @@ import { RestockPanel } from "./RestockPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { StockPanel } from "./StockPanel";
 
-type Tab = "orders" | "khata" | "stock" | "restock" | "agents" | "settings";
+type Tab = "orders" | "customers" | "khata" | "stock" | "restock" | "agents" | "settings";
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "orders", label: "Orders", icon: "receipt" },
+  { id: "customers", label: "Customers", icon: "users" },
   { id: "khata", label: "Khata", icon: "wallet" },
   { id: "stock", label: "Stock", icon: "box" },
   { id: "restock", label: "Restock", icon: "truck" },
@@ -144,6 +146,7 @@ export function StoreConsole() {
 
   const navBadge: Record<Tab, number | null> = {
     orders: activeOrders || null,
+    customers: null,
     khata: balances.length || null,
     stock: lowStock.length || null,
     restock: lowStock.length || null,
@@ -409,9 +412,9 @@ export function StoreConsole() {
                   className="rounded-xl border-2 border-ink/10 bg-cream/60 p-3 text-left transition-colors hover:border-ink"
                 >
                   <div className="text-[11px] font-extrabold text-clay">Step 2</div>
-                  <div className="mt-0.5 text-[13px] font-extrabold text-ink">Connect WhatsApp &amp; calls</div>
+                  <div className="mt-0.5 text-[13px] font-extrabold text-ink">Share your WhatsApp line</div>
                   <p className="mt-0.5 text-[11px] leading-relaxed text-ink/55">
-                    Take customer orders on WhatsApp and phone calls.
+                    Your Shopline line is ready — copy your shop link and send it to customers.
                   </p>
                 </button>
                 <button
@@ -429,15 +432,15 @@ export function StoreConsole() {
             </section>
           )}
 
-          {!isDemo && state.products.length > 0 && !state.whatsappConfigured && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-ink/15 bg-[#FDF1CC]/70 px-3.5 py-2.5">
+          {!isDemo && state.products.length > 0 && state.sharedWhatsApp?.configured && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-forest/25 bg-[#EEF5EF] px-3.5 py-2.5">
               <div className="flex flex-wrap items-center gap-2 text-[12px] font-bold text-ink">
-                <span className="rounded-full border border-ink/20 bg-white px-2 py-0.5 text-[9.5px] font-extrabold uppercase tracking-wide text-clay">
-                  Channels
+                <span className="rounded-full border border-forest/25 bg-white px-2 py-0.5 text-[9.5px] font-extrabold uppercase tracking-wide text-forest">
+                  WhatsApp ready
                 </span>
                 <span>
-                  WhatsApp isn&apos;t connected yet — connect it so customers can order by WhatsApp
-                  or phone call.
+                  Your Shopline WhatsApp line is ready — share your link with customers so they can
+                  order on WhatsApp with a voice note or text.
                 </span>
               </div>
               <button
@@ -445,7 +448,28 @@ export function StoreConsole() {
                 onClick={() => setTab("settings")}
                 className="inline-flex items-center gap-1 rounded-full border-2 border-ink bg-ink px-3 py-1.5 text-[11.5px] font-extrabold text-paper"
               >
-                Connect channels <Icon name="arrow" size={12} />
+                Share your line <Icon name="arrow" size={12} />
+              </button>
+            </div>
+          )}
+
+          {!isDemo && state.products.length > 0 && !state.sharedWhatsApp?.configured && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-ink/15 bg-[#FDF1CC]/70 px-3.5 py-2.5">
+              <div className="flex flex-wrap items-center gap-2 text-[12px] font-bold text-ink">
+                <span className="rounded-full border border-ink/20 bg-white px-2 py-0.5 text-[9.5px] font-extrabold uppercase tracking-wide text-clay">
+                  WhatsApp
+                </span>
+                <span>
+                  Your Shopline WhatsApp line is being connected — meanwhile test the order flow
+                  from Settings.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab("settings")}
+                className="inline-flex items-center gap-1 rounded-full border-2 border-ink bg-ink px-3 py-1.5 text-[11.5px] font-extrabold text-paper"
+              >
+                Open settings <Icon name="arrow" size={12} />
               </button>
             </div>
           )}
@@ -531,6 +555,7 @@ export function StoreConsole() {
           {/* Active tab */}
           <div className="pb-6">
             {tab === "orders" && <OrdersPanel />}
+            {tab === "customers" && <CustomersPanel onOpenSettings={() => setTab("settings")} />}
             {tab === "khata" && <KhataPanel />}
             {tab === "stock" && <StockPanel />}
             {tab === "restock" && <RestockPanel />}

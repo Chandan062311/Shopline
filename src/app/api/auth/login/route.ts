@@ -1,15 +1,20 @@
 import {
+  clientIp,
   createSession,
   normalizeEmail,
   setSessionCookie,
   verifyPassword,
 } from "@/lib/auth";
-import { getStoreById, getUserByEmail } from "@/lib/repo";
+import { checkRateLimit, getStoreById, getUserByEmail } from "@/lib/repo";
 import { q1 } from "@/lib/db";
 import { SarvamError, errorResponse } from "@/lib/sarvam";
 
 export async function POST(request: Request) {
   try {
+    const loginLimit = await checkRateLimit(`login:${clientIp(request)}`, 15, 60);
+    if (!loginLimit.allowed) {
+      throw new SarvamError("Too many sign-in attempts. Please wait a minute.", 429, "rate_limited");
+    }
     const body = (await request.json()) as { email?: string; password?: string };
     const email = normalizeEmail(body.email ?? "");
     const password = body.password ?? "";

@@ -8,6 +8,8 @@ import type {
 } from "./store-types";
 import type {
   ChatMessage,
+  Customer,
+  CustomerDetail,
   KhataEntry,
   LangCode,
   Order,
@@ -145,13 +147,61 @@ export async function clientResetDemo(): Promise<StoreSnapshotPayload> {
 export async function clientUpdateOrderStatus(
   orderId: string,
   status: OrderStatus
-): Promise<{ order: Order }> {
+): Promise<{ order: Order; notified?: boolean }> {
   const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ status }),
   });
   return parseJson<{ order: Order }>(res);
+}
+
+export async function clientGetCustomers(search = ""): Promise<{
+  ok: true;
+  customers: Customer[];
+}> {
+  const query = search.trim() ? `?q=${encodeURIComponent(search.trim())}` : "";
+  const res = await fetch(`/api/customers${query}`, { cache: "no-store" });
+  return parseJson(res);
+}
+
+export async function clientGetCustomerDetail(customerId: string): Promise<{
+  ok: true;
+  detail: CustomerDetail;
+}> {
+  const res = await fetch(`/api/customers/${encodeURIComponent(customerId)}`, {
+    cache: "no-store",
+  });
+  return parseJson(res);
+}
+
+export async function clientUpdateCustomer(
+  customerId: string,
+  patch: Partial<{
+    name: string;
+    notes: string | null;
+    tags: string[];
+    marketingOptIn: boolean;
+  }>
+): Promise<{ ok: true; customer: Customer }> {
+  const res = await fetch(`/api/customers/${encodeURIComponent(customerId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  return parseJson(res);
+}
+
+export async function clientSendCustomerMessage(
+  customerId: string,
+  text: string
+): Promise<{ ok: true; messageId?: string }> {
+  const res = await fetch(`/api/customers/${encodeURIComponent(customerId)}/message`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+  });
+  return parseJson(res);
 }
 
 export async function clientAdjustStock(

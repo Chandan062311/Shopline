@@ -7,6 +7,8 @@ import { createSeedState } from "./seed";
 import type {
   ChatDraft,
   ChatMessage,
+  Customer,
+  CustomerDetail,
   KhataEntry,
   LangCode,
   Order,
@@ -972,6 +974,14 @@ export async function createOrder(
   return mapOrder(row);
 }
 
+export async function getOrderById(storeId: string, orderId: string): Promise<Order | null> {
+  const row = await q1<OrderRow>(
+    `select * from orders where store_id = $1 and id = $2`,
+    [storeId, orderId]
+  );
+  return row ? mapOrder(row) : null;
+}
+
 export async function updateOrderStatus(
   storeId: string,
   orderId: string,
@@ -1232,6 +1242,293 @@ export async function getSharedWhatsAppRoute(phone: string): Promise<AuthStore |
     [phone]
   );
   return row ? mapStore(row) : null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Customers (CRM)                                                     */
+/* ------------------------------------------------------------------ */
+
+interface CustomerAggRow {
+  id: string;
+  store_id: string;
+  phone: string;
+  name: string;
+  whatsapp_name?: string | null;
+  lang?: string | null;
+  channel: string;
+  notes?: string | null;
+  tags?: unknown;
+  marketing_opt_in: boolean;
+  last_contact_at: unknown;
+  created_at: unknown;
+  orders_count: number;
+  total_spent: unknown;
+  last_order_at?: unknown;
+  last_order_code?: string | null;
+  pending_khata: unknown;
+}
+
+const CUSTOMER_STATS_CTE = `
+  with order_stats as (
+    select regexp_replace(coalesce(customer_phone,''),'[^0-9]','','g') as phone,
+           count(*)::int as orders_count,
+           coalesce(sum(total),0) as total_spent,
+           max(created_at) as last_order_at,
+           (array_agg(code order by created_at desc))[1] as last_order_code
+    from orders
+    where store_id = $1 and customer_phone is not null and customer_phone <> ''
+    group by 1
+  ),
+  khata_stats as (
+    select lower(trim(customer)) as name_key,
+           coalesce(sum(case when kind = 'credit' then amount else -amount end),0) as balance
+    from khata
+    where store_id = $1
+    group by 1
+  )
+  select c.*,
+         coalesce(o.orders_count,0)::int as orders_count,
+         coalesce(o.total_spent,0)::numeric as total_spent,
+         o.last_order_at,
+         o.last_order_code,
+         coalesce(k.balance,0)::numeric as pending_khata
+  from customers c
+  left join order_stats o on o.phone = c.phone
+  left join khata_stats k on k.name_key = lower(trim(c.name))
+       and c.name <> '' and lower(trim(c.name)) <> 'customer'
+  where c.store_id = $1
+`;
+
+export function normalizeCustomerPhone(value: string | null | undefined): string {
+  const digits = String(value || "").replace(/[^0-9]/g, "");
+  return digits.length >= 8 ? digits : "";
+}
+
+function mapCustomerAgg(row: CustomerAggRow): Customer {
+  const rawTags = Array.isArray(row.tags)
+    ? row.tags
+    : typeof row.tags === "string"
+    ? (() => {
+        try {
+          const parsed = JSON.parse(row.tags);
+          return Array.isArray(parsed) ? parsed : [];
+        } catch {
+          return [];
+        }
+      })()
+    : [];
+  const tags = rawTags.filter((t): t is string => typeof t === "string" && Boolean(t.trim()));
+  return {
+    id: row.id,
+    phone: row.phone,
+    name: row.name || "",
+    whatsappName: row.whatsapp_name || undefined,
+    lang: (row.lang || undefined) as LangCode | undefined,
+    channel: row.channel || "whatsapp",
+    notes: row.notes || undefined,
+    tags,
+    marketingOptIn: row.marketing_opt_in !== false,
+    createdAt: toMillis(row.created_at),
+    lastContactAt: toMillis(row.last_contact_at),
+    ordersCount: Number(row.orders_count) || 0,
+    totalSpent: Number(row.total_spent) || 0,
+    lastOrderAt: row.last_order_at ? toMillis(row.last_order_at) : undefined,
+    lastOrderCode: row.last_order_code || undefined,
+    pendingKhata: Number(row.pending_khata) || 0,
+  };
+}
+
+async function backfillCustomersFromOrders(storeId: string): Promise<void> {
+  try {
+    await q(
+      `insert into customers (id, store_id, phone, name, lang, channel, created_at, last_contact_at, updated_at)
+       select 'cus_' || substr(md5(o.store_id || ':' || o.phone), 1, 24),
+              o.store_id,
+              o.phone,
+              coalesce((array_agg(nullif(o.customer_name,'') order by o.created_at desc))[1], ''),
+              (array_agg(o.customer_lang order by o.created_at desc))[1],
+              coalesce((array_agg(nullif(o.channel,'') order by o.created_at desc))[1], 'whatsapp'),
+              min(o.created_at),
+              max(o.created_at),
+              max(o.created_at)
+       from (
+         select o.*, regexp_replace(coalesce(o.customer_phone,''),'[^0-9]','','g') as phone
+         from orders o
+         where o.store_id = $1 and o.customer_phone is not null and o.customer_phone <> ''
+       ) o
+       where o.phone <> ''
+       group by o.store_id, o.phone
+       on conflict (store_id, phone) do nothing`,
+      [storeId]
+    );
+  } catch (err) {
+    console.warn("[customers] backfill skipped", err);
+  }
+}
+
+export async function upsertCustomerContact(input: {
+  storeId: string;
+  phone?: string | null;
+  name?: string | null;
+  whatsappName?: string | null;
+  channel?: string | null;
+  lang?: string | null;
+}): Promise<void> {
+  const phone = normalizeCustomerPhone(input.phone);
+  if (!phone) return;
+  const cleanName = (value?: string | null) => {
+    const name = (value || "").trim().slice(0, 80);
+    return name && name.toLowerCase() !== "customer" ? name : "";
+  };
+  const name = cleanName(input.name);
+  const whatsappName = cleanName(input.whatsappName);
+  const channel = (input.channel || "whatsapp").slice(0, 24);
+  await q(
+    `insert into customers (id, store_id, phone, name, whatsapp_name, lang, channel, last_contact_at, created_at, updated_at)
+     values ($1,$2,$3,$4,$5,$6,$7,now(),now(),now())
+     on conflict (store_id, phone) do update set
+       name = case
+         when customers.name = '' or customers.name = 'Customer' then
+           case when excluded.name <> '' then excluded.name else customers.name end
+         else customers.name
+       end,
+       whatsapp_name = coalesce(nullif(excluded.whatsapp_name,''), customers.whatsapp_name),
+       lang = coalesce(nullif(excluded.lang,''), customers.lang),
+       channel = excluded.channel,
+       last_contact_at = now(),
+       updated_at = now()`,
+    [
+      newId("cus_"),
+      input.storeId,
+      phone,
+      name,
+      whatsappName || null,
+      input.lang || null,
+      channel,
+    ]
+  );
+}
+
+export async function listCustomers(storeId: string, search = ""): Promise<Customer[]> {
+  await backfillCustomersFromOrders(storeId);
+  const query = search.trim().slice(0, 80);
+  const rows = await q<CustomerAggRow>(
+    `${CUSTOMER_STATS_CTE}
+     and ($2 = '' or c.name ilike '%' || $2 || '%' or c.phone ilike '%' || $2 || '%'
+          or coalesce(c.notes,'') ilike '%' || $2 || '%' or c.tags::text ilike '%' || $2 || '%')
+     order by c.last_contact_at desc, c.created_at desc
+     limit 200`,
+    [storeId, query]
+  );
+  return rows.map(mapCustomerAgg);
+}
+
+export async function getCustomerById(storeId: string, customerId: string): Promise<Customer | null> {
+  const row = await q1<CustomerAggRow>(
+    `${CUSTOMER_STATS_CTE}
+     and c.id = $2
+     order by c.last_contact_at desc
+     limit 1`,
+    [storeId, customerId]
+  );
+  return row ? mapCustomerAgg(row) : null;
+}
+
+export async function updateCustomer(
+  storeId: string,
+  customerId: string,
+  patch: { name?: string; notes?: string | null; tags?: string[]; marketingOptIn?: boolean }
+): Promise<Customer | null> {
+  const sets: string[] = [];
+  const params: unknown[] = [storeId, customerId];
+  let idx = 3;
+  if (patch.name !== undefined) {
+    sets.push(`name = $${idx++}`);
+    params.push(patch.name.trim().slice(0, 80));
+  }
+  if (patch.notes !== undefined) {
+    sets.push(`notes = $${idx++}`);
+    params.push(patch.notes ? patch.notes.trim().slice(0, 500) : null);
+  }
+  if (patch.tags !== undefined) {
+    const tags = [...new Set(patch.tags.map((t) => t.trim()).filter(Boolean))].slice(0, 12);
+    sets.push(`tags = $${idx++}::jsonb`);
+    params.push(JSON.stringify(tags));
+  }
+  if (patch.marketingOptIn !== undefined) {
+    sets.push(`marketing_opt_in = $${idx++}`);
+    params.push(Boolean(patch.marketingOptIn));
+  }
+  if (sets.length === 0) return getCustomerById(storeId, customerId);
+  sets.push("updated_at = now()");
+  const rows = await q<{ id: string }>(
+    `update customers set ${sets.join(", ")} where store_id = $1 and id = $2 returning id`,
+    params
+  );
+  if (rows.length === 0) return null;
+  return getCustomerById(storeId, customerId);
+}
+
+export async function setCustomerOptInByPhone(
+  storeId: string,
+  phone: string,
+  marketingOptIn: boolean,
+  name?: string | null
+): Promise<void> {
+  const clean = normalizeCustomerPhone(phone);
+  if (!clean) return;
+  await upsertCustomerContact({ storeId, phone: clean, name: name || null, channel: "whatsapp" });
+  await q(
+    `update customers set marketing_opt_in = $3, updated_at = now()
+     where store_id = $1 and phone = $2`,
+    [storeId, clean, marketingOptIn]
+  );
+}
+
+export async function getCustomerDetail(
+  storeId: string,
+  customerId: string
+): Promise<CustomerDetail | null> {
+  const customer = await getCustomerById(storeId, customerId);
+  if (!customer) return null;
+  const orderRows = await q<OrderRow>(
+    `select * from orders
+     where store_id = $1
+       and regexp_replace(coalesce(customer_phone,''),'[^0-9]','','g') = $2
+     order by created_at desc limit 50`,
+    [storeId, customer.phone]
+  );
+  let khataRows: KhataRow[] = [];
+  const nameKey = customer.name.trim();
+  if (nameKey && nameKey.toLowerCase() !== "customer") {
+    khataRows = await q<KhataRow>(
+      `select * from khata
+       where store_id = $1 and lower(trim(customer)) = lower(trim($2))
+       order by created_at desc limit 50`,
+      [storeId, nameKey]
+    );
+  }
+  const conv = await q1<{ id: string }>(
+    `select id from conversations
+     where store_id = $1 and channel = 'whatsapp' and external_key = $2`,
+    [storeId, customer.phone]
+  );
+  let messages: ChatMessage[] = [];
+  if (conv) {
+    const msgRows = await q<MessageRow>(
+      `select * from (
+         select * from messages where conversation_id = $1 order by created_at desc limit 40
+       ) t order by created_at asc`,
+      [conv.id]
+    );
+    messages = msgRows.map(mapMessage);
+  }
+  return {
+    customer,
+    orders: orderRows.map(mapOrder),
+    khata: khataRows.map(mapKhata),
+    messages,
+  };
 }
 
 /* ------------------------------------------------------------------ */

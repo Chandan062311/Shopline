@@ -9,6 +9,7 @@ import {
   getRecentHistory,
   listProducts,
   updateConversation,
+  upsertCustomerContact,
   type Conversation,
 } from "./repo";
 import { semanticProductSearch } from "./semantic";
@@ -73,6 +74,18 @@ export async function processIncomingMessage(
 ): Promise<ProcessIncomingResult> {
   const { store, conversation } = input;
   const allProducts = await listProducts(store.id);
+
+  // Every WhatsApp/phone contact is automatically saved to the shop's customer book.
+  if (input.customerPhone && (input.channel === "whatsapp" || input.channel === "call")) {
+    await upsertCustomerContact({
+      storeId: store.id,
+      phone: input.customerPhone,
+      name: input.customerName || conversation.customerName,
+      whatsappName: input.channel === "whatsapp" ? input.customerName || null : null,
+      channel: input.channel,
+      lang: isSupportedLang(input.detectedLang) ? input.detectedLang : conversation.customerLang,
+    }).catch((err) => console.warn("[customers] contact save failed", err));
+  }
 
   // Empty catalog: don't send nonsense item suggestions or let the LLM loop.
   if (allProducts.length === 0) {
@@ -225,6 +238,16 @@ export async function processIncomingMessage(
       channel: input.channel,
     });
     await decrementStockForItems(store.id, turn.order.items);
+    if (order.customerPhone) {
+      await upsertCustomerContact({
+        storeId: store.id,
+        phone: order.customerPhone,
+        name: order.customerName,
+        whatsappName: input.channel === "whatsapp" ? input.customerName || null : null,
+        channel: input.channel,
+        lang: order.customerLang,
+      }).catch((err) => console.warn("[customers] order contact save failed", err));
+    }
     orderCardMessage = await appendConversationMessage(conversation.id, {
       role: "shop",
       kind: "order_card",

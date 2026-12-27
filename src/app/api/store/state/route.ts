@@ -19,20 +19,10 @@ export const maxDuration = 30;
 
 function storeStatePayload(snapshot: StoreSnapshot, user: AuthUser) {
   const store = snapshot.store;
-  const envToken = process.env.WHATSAPP_ACCESS_TOKEN;
-  const envPhoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-  const hasToken = store.whatsappAccessTokenSet || Boolean(envToken);
-  const hasPhoneId = Boolean(store.whatsappPhoneNumberId || envPhoneId);
   return {
     ok: true,
     ...snapshot,
     user,
-    whatsappConfigured: Boolean(hasToken && hasPhoneId),
-    whatsappAccessTokenSet: store.whatsappAccessTokenSet,
-    whatsappAppSecretSet: store.whatsappAppSecretSet,
-    whatsappEnvFallback: Boolean(envToken && envPhoneId),
-    whatsappWebhookVerifyToken: process.env.WHATSAPP_VERIFY_TOKEN || "",
-    whatsappWebhookVerifyConfigured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN),
     voiceCloneReady: Boolean(store.voiceCloneId),
     voiceCloneLang: store.voiceCloneLang,
     sharedWhatsApp: (() => {

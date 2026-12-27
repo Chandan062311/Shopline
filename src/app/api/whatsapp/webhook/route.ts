@@ -22,7 +22,9 @@ import {
   getSharedWhatsAppRoute,
   getStoreBySlug,
   getStoreWhatsAppSecrets,
+  setCustomerOptInByPhone,
   setSharedWhatsAppRoute,
+  upsertCustomerContact,
 } from "@/lib/repo";
 import { textToSpeech } from "@/lib/sarvam";
 import type { AuthStore } from "@/lib/auth";
@@ -81,7 +83,10 @@ export async function GET(request: Request) {
 }
 
 function verifySignature(rawBody: string, signatureHeader: string | null, secret: string | null): boolean {
-  if (!secret) return true;
+  if (!secret) {
+    console.error("[whatsapp] webhook signature secret is not configured; rejecting request");
+    return false;
+  }
   if (!signatureHeader || !signatureHeader.startsWith("sha256=")) return false;
   const expected = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
   const received = signatureHeader.slice("sha256=".length);
@@ -345,6 +350,33 @@ async function processPayload(
           messageText = messageText.slice(0, 1500);
           if (!messageText) continue;
 
+          // WhatsApp opt-out / opt-in commands (keeps promotional messages compliant).
+          const command = messageText.trim().toLowerCase();
+          if (["stop", "unsubscribe", "band karo"].includes(command)) {
+            await setCustomerOptInByPhone(targetStore.id, from, false, customerName);
+            await sendWhatsAppText({
+              to: from,
+              body: sharedMode
+                ? sharedReplyBody(targetStore.name, "You have opted out of promotional messages from this shop.")
+                : "You have opted out of promotional messages from this shop.",
+              phoneNumberId: outPhoneId,
+              accessToken: outToken,
+            });
+            continue;
+          }
+          if (["start", "subscribe", "unstop"].includes(command)) {
+            await setCustomerOptInByPhone(targetStore.id, from, true, customerName);
+            await sendWhatsAppText({
+              to: from,
+              body: sharedMode
+                ? sharedReplyBody(targetStore.name, "You are subscribed again to updates from this shop.")
+                : "You are subscribed again to updates from this shop.",
+              phoneNumberId: outPhoneId,
+              accessToken: outToken,
+            });
+            continue;
+          }
+
           const result = await runConversationTurnBlock({
             store: targetStore,
             channel: "whatsapp",
@@ -356,6 +388,15 @@ async function processPayload(
             customerName,
             autoDetectLanguage: true,
           });
+
+          await upsertCustomerContact({
+            storeId: targetStore.id,
+            phone: from,
+            name: result.order?.customerName || customerName,
+            whatsappName: customerName,
+            channel: "whatsapp",
+            lang: result.customerLang,
+          }).catch(() => undefined);
 
           const suggestions = result.turn.suggestions ?? [];
           const replyBody = sharedMode
