@@ -1,3 +1,32 @@
+export interface SharedWhatsAppConfig {
+  phoneNumberId: string | null;
+  number: string | null;
+  accessToken: string | null;
+  appSecret: string | null;
+}
+
+export function normalizeWhatsAppNumber(value?: string | null): string | null {
+  const digits = (value || "").replace(/[^\d]/g, "");
+  return digits || null;
+}
+
+export function sharedWhatsAppConfig(): SharedWhatsAppConfig {
+  const phoneNumberId = process.env.WHATSAPP_SHARED_PHONE_NUMBER_ID?.trim() || null;
+  const number = normalizeWhatsAppNumber(process.env.WHATSAPP_SHARED_NUMBER);
+  const accessToken =
+    process.env.WHATSAPP_SHARED_ACCESS_TOKEN?.trim() ||
+    process.env.WHATSAPP_ACCESS_TOKEN?.trim() ||
+    null;
+  const appSecret = process.env.WHATSAPP_APP_SECRET?.trim() || null;
+  return { phoneNumberId, number, accessToken, appSecret };
+}
+
+export function isSharedWhatsAppPhoneNumberId(phoneNumberId: string): boolean {
+  if (!phoneNumberId) return false;
+  const shared = sharedWhatsAppConfig();
+  return Boolean(shared.phoneNumberId && shared.phoneNumberId === phoneNumberId);
+}
+
 const GRAPH_VERSION = "v21.0";
 const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
 

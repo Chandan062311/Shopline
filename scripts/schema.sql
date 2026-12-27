@@ -144,7 +144,7 @@ CREATE INDEX IF NOT EXISTS stock_movements_store_idx ON stock_movements(store_id
 -- WhatsApp inbound dedupe (Meta retries webhooks; wamid must be processed once)
 CREATE TABLE IF NOT EXISTS whatsapp_inbound_messages (
   message_id text PRIMARY KEY,
-  store_id text NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+  store_id text REFERENCES stores(id) ON DELETE CASCADE,
   from_phone text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
@@ -155,3 +155,13 @@ CREATE INDEX IF NOT EXISTS whatsapp_inbound_created_idx ON whatsapp_inbound_mess
 ALTER TABLE stores ADD COLUMN IF NOT EXISTS voice_clone_id text;
 ALTER TABLE stores ADD COLUMN IF NOT EXISTS voice_clone_lang text;
 ALTER TABLE stores ADD COLUMN IF NOT EXISTS voice_clone_created_at timestamptz;
+
+
+-- Shared Shopline WhatsApp line: customer phone → last active shop, and nullable store_id for help replies
+ALTER TABLE whatsapp_inbound_messages ALTER COLUMN store_id DROP NOT NULL;
+CREATE TABLE IF NOT EXISTS whatsapp_shared_routes (
+  phone text PRIMARY KEY,
+  store_id text NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS whatsapp_shared_routes_updated_idx ON whatsapp_shared_routes(updated_at);

@@ -80,6 +80,12 @@ export function SettingsPanel() {
   const toolUrl = `${origin}/api/voice-agents/tool`;
   const voiceToken = state.store.voiceAgentToken || "";
   const isDemo = state.store.slug === "demo";
+  const sharedLine = state.sharedWhatsApp;
+  const sharedNumber = sharedLine?.number || "";
+  const sharedPrefill = `Hi Shopline! [shop:${state.store.slug}]`;
+  const sharedWaLink = sharedNumber
+    ? `https://wa.me/${sharedNumber}?text=${encodeURIComponent(sharedPrefill)}`
+    : "";
 
   const agentPrompt = `You are the phone ordering assistant for ${state.store.name}. Understand the caller in their language. Confirm item names, quantities and total before placing the order. When you have the order details or need to answer, call the tool "place_shop_order" with { "from": caller's phone number, "message": caller's words }. Speak the tool's "reply" back word for word. If the reply asks a clarifying question, wait for the caller's answer and call the tool again with the same phone number. Never invent prices or items.`;
 
@@ -357,6 +363,126 @@ export function SettingsPanel() {
         </div>
       )}
 
+      {/* Shared Shopline WhatsApp line */}
+      <section className="rounded-2xl border-2 border-ink bg-white p-4 shadow-[4px_4px_0_0_var(--ink)]">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span
+              className={`grid h-8 w-8 place-items-center rounded-xl border-2 border-ink ${
+                sharedLine?.configured ? "bg-[#DFF1E7] text-forest" : "bg-[#FDF1CC] text-clay"
+              }`}
+            >
+              <Icon name="phone" size={16} />
+            </span>
+            <div>
+              <h3 className="text-[14px] font-extrabold text-ink">Your Shopline WhatsApp line</h3>
+              <p className="text-[11.5px] text-ink/50">
+                Every shop gets the shared Shopline WhatsApp line. Customers tap your link or send
+                your shop code — replies, orders and owner alerts come from this number.
+              </p>
+            </div>
+          </div>
+          <span
+            className={[
+              "rounded-full border px-2.5 py-1 text-[10.5px] font-extrabold uppercase tracking-wide",
+              sharedLine?.configured
+                ? "border-forest/25 bg-[#DFF1E7] text-forest"
+                : "border-ink/15 bg-cream text-ink/50",
+            ].join(" ")}
+          >
+            {sharedLine?.configured ? "Connected" : "Platform setup"}
+          </span>
+        </div>
+
+        {sharedLine?.configured && sharedNumber ? (
+          <>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <div className="rounded-xl border border-ink/10 bg-cream/60 p-2.5">
+                <span className="block text-[10px] font-extrabold uppercase tracking-wide text-ink/45">
+                  Assigned number
+                </span>
+                <div className="mt-1 flex items-center gap-2">
+                  <code className="min-w-0 flex-1 truncate text-[14px] font-extrabold text-ink">
+                    +{sharedNumber}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => copy(`+${sharedNumber}`, "shared-num")}
+                    className="rounded-full border border-ink/20 bg-white px-2.5 py-1 text-[10.5px] font-bold text-ink/70 hover:border-ink/40"
+                  >
+                    {copied === "shared-num" ? "Copied" : "Copy"}
+                  </button>
+                </div>
+              </div>
+              <div className="rounded-xl border border-ink/10 bg-cream/60 p-2.5">
+                <span className="block text-[10px] font-extrabold uppercase tracking-wide text-ink/45">
+                  Your shop code
+                </span>
+                <div className="mt-1 flex items-center gap-2">
+                  <code className="min-w-0 flex-1 truncate text-[14px] font-extrabold text-ink">
+                    shop:{state.store.slug}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => copy(state.store.slug, "shop-code")}
+                    className="rounded-full border border-ink/20 bg-white px-2.5 py-1 text-[10.5px] font-bold text-ink/70 hover:border-ink/40"
+                  >
+                    {copied === "shop-code" ? "Copied" : "Copy"}
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div className="mt-2 rounded-xl border border-ink/10 bg-cream/60 p-2.5">
+              <span className="block text-[10px] font-extrabold uppercase tracking-wide text-ink/45">
+                Shareable WhatsApp link — prefills your shop code
+              </span>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <code className="min-w-0 flex-1 truncate text-[11.5px] font-semibold text-ink">
+                  {sharedWaLink}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => copy(sharedWaLink, "shared-link")}
+                  className="rounded-full border border-ink/20 bg-white px-2.5 py-1 text-[10.5px] font-bold text-ink/70 hover:border-ink/40"
+                >
+                  {copied === "shared-link" ? "Copied" : "Copy link"}
+                </button>
+                <a
+                  href={sharedWaLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-full border border-ink bg-ink px-2.5 py-1 text-[10.5px] font-extrabold text-paper hover:bg-forest"
+                >
+                  Open <Icon name="arrow" size={11} />
+                </a>
+              </div>
+            </div>
+            <p className="mt-2 text-[11px] leading-relaxed text-ink/50">
+              Customers who open this link are routed to your shop automatically; their later
+              messages stay connected for 30 days. To switch shops, they tap that shop&apos;s link
+              or send its code. Prefer your own WhatsApp Business number? Connect it in the optional
+              section below.
+            </p>
+          </>
+        ) : (
+          <div className="mt-3 rounded-xl border border-ink/10 bg-cream/60 p-2.5 text-[11.5px] leading-relaxed text-ink/55">
+            <p>
+              <b className="text-ink/70">The shared Shopline line is not connected on this deployment yet.</b>{" "}
+              Add the platform&apos;s Meta WhatsApp number on the server and every shop gets it
+              automatically.
+            </p>
+            <p className="mt-1">
+              Setup check: number {sharedLine?.numberConfigured ? "✓" : "missing"} · access token{" "}
+              {sharedLine?.accessTokenConfigured ? "✓" : "missing"} · webhook secret{" "}
+              {sharedLine?.appSecretConfigured ? "✓" : "missing"}.
+            </p>
+            <p className="mt-1">
+              Until then, use the WhatsApp simulator and Test customer window in the section below.
+            </p>
+          </div>
+        )}
+      </section>
+
       {/* Store profile */}
       <section className="rounded-2xl border-2 border-ink bg-white p-4 shadow-[4px_4px_0_0_var(--ink)]">
         <div className="flex items-center gap-2">
@@ -531,10 +657,10 @@ export function SettingsPanel() {
               <Icon name="phone" size={16} />
             </span>
             <div>
-              <h3 className="text-[14px] font-extrabold text-ink">WhatsApp ordering</h3>
+              <h3 className="text-[14px] font-extrabold text-ink">Your own WhatsApp number (optional)</h3>
               <p className="text-[11.5px] text-ink/50">
-                Customers send voice notes or text on your WhatsApp number. Shopline replies in their
-                language and turns it into an order — no app for the customer.
+                Already have a WhatsApp Business number? Connect it here. Shops without their own
+                number use the shared Shopline WhatsApp line above automatically.
               </p>
             </div>
           </div>
@@ -546,7 +672,7 @@ export function SettingsPanel() {
                 : "border-ink/15 bg-cream text-ink/50",
             ].join(" ")}
           >
-            {state.whatsappConfigured ? "Connected" : "Setup needed"}
+            {state.whatsappConfigured ? "Own line connected" : "Optional"}
           </span>
         </div>
 
@@ -679,7 +805,7 @@ export function SettingsPanel() {
             {clearWaBusy ? "Removing…" : "Remove credentials"}
           </button>
           <span className="text-[11px] font-semibold text-ink/45">
-            Save first, then test against Meta.
+            Tests the assigned Shopline line when it is connected; otherwise your saved own number.
           </span>
         </div>
         {checkResult && (
@@ -701,6 +827,18 @@ export function SettingsPanel() {
             )}
             {checkResult.checks && (
               <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {checkResult.checks.sharedLine !== undefined && (
+                  <span
+                    className={[
+                      "rounded-full border px-2 py-0.5 text-[10px] font-bold",
+                      checkResult.checks.sharedLine
+                        ? "border-forest/25 bg-white text-forest"
+                        : "border-ink/15 bg-white text-ink/45",
+                    ].join(" ")}
+                  >
+                    {checkResult.checks.sharedLine ? "✓" : "–"} Shopline line
+                  </span>
+                )}
                 {[
                   ["Verify token", Boolean(checkResult.checks.verifyToken)],
                   ["Phone number ID", Boolean(checkResult.checks.phoneNumberId)],

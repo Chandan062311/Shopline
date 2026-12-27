@@ -567,6 +567,7 @@ export async function createStore({
 }
 
 export async function resetStoreToDemo(storeId: string): Promise<void> {
+  await q(`delete from whatsapp_shared_routes where store_id = $1`, [storeId]);
   await q(`delete from conversations where store_id = $1`, [storeId]);
   await q(`delete from khata where store_id = $1`, [storeId]);
   await q(`delete from orders where store_id = $1`, [storeId]);
@@ -1183,7 +1184,7 @@ export async function resetConversation(conversationId: string): Promise<void> {
 /* ------------------------------------------------------------------ */
 
 export async function claimWhatsAppInboundMessage(
-  storeId: string,
+  storeId: string | null,
   messageId: string,
   fromPhone: string | null
 ): Promise<boolean> {
@@ -1202,6 +1203,35 @@ export async function claimWhatsAppInboundMessage(
     );
   }
   return rows.length > 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Shared Shopline WhatsApp line routing                               */
+/* ------------------------------------------------------------------ */
+
+export async function setSharedWhatsAppRoute(
+  phone: string,
+  storeId: string
+): Promise<void> {
+  await q(
+    `insert into whatsapp_shared_routes (phone, store_id, updated_at)
+     values ($1, $2, now())
+     on conflict (phone) do update
+       set store_id = excluded.store_id, updated_at = now()`,
+    [phone, storeId]
+  );
+}
+
+export async function getSharedWhatsAppRoute(phone: string): Promise<AuthStore | null> {
+  const row = await q1<StoreRow>(
+    `select s.*
+     from whatsapp_shared_routes r
+     join stores s on s.id = r.store_id
+     where r.phone = $1
+       and r.updated_at > now() - interval '30 days'`,
+    [phone]
+  );
+  return row ? mapStore(row) : null;
 }
 
 /* ------------------------------------------------------------------ */

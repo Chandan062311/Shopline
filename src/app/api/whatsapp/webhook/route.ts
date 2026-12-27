@@ -9,15 +9,20 @@ import { formatMoney } from "@/lib/catalog";
 import { getAuthStoreByPhoneNumberIdSafe } from "@/lib/store-lookup";
 import {
   downloadWhatsAppMedia,
+  isSharedWhatsAppPhoneNumberId,
   sendWhatsAppAudio,
   sendWhatsAppList,
   sendWhatsAppTemplate,
   sendWhatsAppText,
+  sharedWhatsAppConfig,
 } from "@/lib/whatsapp";
 import {
   checkRateLimit,
   claimWhatsAppInboundMessage,
+  getSharedWhatsAppRoute,
+  getStoreBySlug,
   getStoreWhatsAppSecrets,
+  setSharedWhatsAppRoute,
 } from "@/lib/repo";
 import { textToSpeech } from "@/lib/sarvam";
 import type { AuthStore } from "@/lib/auth";
@@ -43,7 +48,7 @@ interface WaPayload {
     changes?: {
       field?: string;
       value?: {
-        metadata?: { phone_number_id?: string };
+        metadata?: { phone_number_id?: string; display_phone_number?: string };
         contacts?: { wa_id?: string; profile?: { name?: string } }[];
         messages?: WaMessage[];
       };
@@ -55,6 +60,13 @@ interface StoreSecrets {
   accessToken: string | null;
   appSecret: string | null;
 }
+
+const SHOP_CODE_BRACKET_RE = /\[\s*shop\s*:\s*([a-z0-9][a-z0-9-]{0,40})\s*\]/i;
+const SHOP_CODE_BARE_RE = /^\s*shop\s*:\s*([a-z0-9][a-z0-9-]{0,40})\s*$/i;
+const SHARED_HELP =
+  "Hi from Shopline! Please open your shop's Shopline WhatsApp link or send its shop code (for example: *shop:demo*) so I know which shop you want to order from.";
+const SHOP_NOT_FOUND =
+  "I couldn't find that shop code. Please open your shop's Shopline WhatsApp link or check the shop code.";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
@@ -83,17 +95,33 @@ function digitsOnly(value: string | null | undefined): string {
   return (value || "").replace(/[^\d]/g, "");
 }
 
+function stripShopCode(input: string): { text: string; code: string | null } {
+  let match = input.match(SHOP_CODE_BRACKET_RE);
+  if (!match) match = input.match(SHOP_CODE_BARE_RE);
+  if (!match) return { text: input, code: null };
+  const code = match[1].toLowerCase();
+  const cleaned = input
+    .replace(SHOP_CODE_BRACKET_RE, " ")
+    .replace(/\s+([.,!?])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+  return { text: cleaned || "Hi", code };
+}
+
+function sharedReplyBody(storeName: string, body: string): string {
+  return `*${storeName}*\n${body}`;
+}
+
 async function sendOrderAlert(
   store: AuthStore,
-  phoneNumberId: string | undefined,
-  secrets: StoreSecrets,
+  phoneNumberId: string,
+  accessToken: string | null,
   order: NonNullable<Awaited<ReturnType<typeof runConversationTurnBlock>>["order"]>,
   customerPhone: string
 ) {
   if (!store.whatsappNotifyNumber) return;
   const ownerDigits = digitsOnly(store.whatsappNotifyNumber);
   if (ownerDigits && ownerDigits === digitsOnly(customerPhone)) return;
-  const waPhoneId = store.whatsappPhoneNumberId || phoneNumberId;
 
   const templateName = process.env.WHATSAPP_ORDER_ALERT_TEMPLATE?.trim();
   if (templateName) {
@@ -104,8 +132,8 @@ async function sendOrderAlert(
       templateName,
       languageCode,
       bodyParams: [order.code, order.customerName, formatMoney(order.total), itemsLine],
-      phoneNumberId: waPhoneId,
-      accessToken: secrets.accessToken,
+      phoneNumberId,
+      accessToken,
     });
     if (sent.ok) return;
     console.warn("[whatsapp] owner template failed, trying free-form text", sent.error);
@@ -114,8 +142,8 @@ async function sendOrderAlert(
   await sendWhatsAppText({
     to: store.whatsappNotifyNumber,
     body: formatOrderAlertBlock(order),
-    phoneNumberId: waPhoneId,
-    accessToken: secrets.accessToken,
+    phoneNumberId,
+    accessToken,
   });
 }
 
@@ -131,19 +159,31 @@ async function processPayload(
       const phoneNumberId = value?.metadata?.phone_number_id;
       if (!phoneNumberId) continue;
 
-      const store =
-        storeCache.get(phoneNumberId) ?? (await getAuthStoreByPhoneNumberIdSafe(phoneNumberId));
-      storeCache.set(phoneNumberId, store);
-      if (!store) {
-        console.warn("[whatsapp] no store mapped for phone_number_id", phoneNumberId);
+      const sharedMode = isSharedWhatsAppPhoneNumberId(phoneNumberId);
+      const sharedLine = sharedMode ? sharedWhatsAppConfig() : null;
+      if (sharedMode && !sharedLine?.phoneNumberId) {
+        console.warn("[whatsapp] shared line phone number id missing");
         continue;
       }
-      let secrets = secretsCache.get(store.id);
-      if (!secrets) {
-        secrets = await getStoreWhatsAppSecrets(store.id);
-        secretsCache.set(store.id, secrets);
+
+      let fixedStore: AuthStore | null = null;
+      let fixedSecrets: StoreSecrets = { accessToken: null, appSecret: null };
+      if (!sharedMode) {
+        fixedStore =
+          storeCache.get(phoneNumberId) ?? (await getAuthStoreByPhoneNumberIdSafe(phoneNumberId));
+        storeCache.set(phoneNumberId, fixedStore);
+        if (!fixedStore) {
+          console.warn("[whatsapp] no store mapped for phone_number_id", phoneNumberId);
+          continue;
+        }
+        const cached = secretsCache.get(fixedStore.id);
+        if (cached) {
+          fixedSecrets = cached;
+        } else {
+          fixedSecrets = await getStoreWhatsAppSecrets(fixedStore.id);
+          secretsCache.set(fixedStore.id, fixedSecrets);
+        }
       }
-      const waPhoneId = store.whatsappPhoneNumberId || phoneNumberId;
 
       const contactMap = new Map<string, string>();
       for (const c of value?.contacts ?? []) {
@@ -156,14 +196,19 @@ async function processPayload(
           if (!from) continue;
 
           if (msg.id) {
-            const claimed = await claimWhatsAppInboundMessage(store.id, msg.id, from);
+            const claimed = await claimWhatsAppInboundMessage(
+              sharedMode ? null : fixedStore!.id,
+              msg.id,
+              from
+            );
             if (!claimed) {
               console.log("[whatsapp] duplicate inbound skipped", msg.id);
               continue;
             }
           }
 
-          const inboundLimit = await checkRateLimit(`wa_in:${store.id}:${from}`, 30, 60);
+          const limitKey = `wa_in:${sharedMode ? "shared" : fixedStore!.id}:${from}`;
+          const inboundLimit = await checkRateLimit(limitKey, 30, 60);
           if (!inboundLimit.allowed) {
             console.warn("[whatsapp] inbound rate limit reached", from);
             continue;
@@ -175,25 +220,82 @@ async function processPayload(
           let detectedLang: string | null = null;
           let kind: "text" | "voice" = "text";
           let wasVoice = false;
+          let targetStore: AuthStore | null = fixedStore;
+          let outToken: string | null = sharedMode ? sharedLine!.accessToken : fixedSecrets.accessToken;
+          let outPhoneId: string | null = sharedMode
+            ? sharedLine!.phoneNumberId
+            : fixedStore!.whatsappPhoneNumberId || phoneNumberId;
 
-          if (msgType === "text" && msg.text?.body) {
-            messageText = msg.text.body.trim();
-          } else if (msgType === "interactive") {
-            messageText = (
-              msg.interactive?.button_reply?.title ||
-              msg.interactive?.list_reply?.title ||
-              ""
-            ).trim();
-          } else if (msgType === "button" && msg.button?.text) {
-            messageText = msg.button.text.trim();
-          } else if ((msgType === "audio" || msgType === "voice") && msg.audio?.id) {
-            const media = await downloadWhatsAppMedia(msg.audio.id, secrets.accessToken);
+          if (msgType === "text" || msgType === "interactive" || msgType === "button") {
+            if (msgType === "text") {
+              messageText = (msg.text?.body || "").trim();
+            } else if (msgType === "interactive") {
+              messageText = (
+                msg.interactive?.button_reply?.title ||
+                msg.interactive?.list_reply?.title ||
+                ""
+              ).trim();
+            } else {
+              messageText = (msg.button?.text || "").trim();
+            }
+
+            if (sharedMode) {
+              const parsed = stripShopCode(messageText);
+              if (parsed.code) {
+                messageText = parsed.text;
+                const found = await getStoreBySlug(parsed.code);
+                if (!found) {
+                  await sendWhatsAppText({
+                    to: from,
+                    body: SHOP_NOT_FOUND,
+                    phoneNumberId: outPhoneId,
+                    accessToken: outToken,
+                  });
+                  continue;
+                }
+                targetStore = found;
+                await setSharedWhatsAppRoute(from, found.id).catch((err) =>
+                  console.warn("[whatsapp] shared route save failed", err)
+                );
+              } else {
+                targetStore = await getSharedWhatsAppRoute(from);
+                if (!targetStore) {
+                  await sendWhatsAppText({
+                    to: from,
+                    body: SHARED_HELP,
+                    phoneNumberId: outPhoneId,
+                    accessToken: outToken,
+                  });
+                  continue;
+                }
+              }
+              outToken = sharedLine!.accessToken;
+              outPhoneId = sharedLine!.phoneNumberId;
+            }
+          } else if (msgType === "audio" || msgType === "voice") {
+            if (sharedMode) {
+              targetStore = await getSharedWhatsAppRoute(from);
+              if (!targetStore) {
+                await sendWhatsAppText({
+                  to: from,
+                  body: SHARED_HELP,
+                  phoneNumberId: outPhoneId,
+                  accessToken: outToken,
+                });
+                continue;
+              }
+              outToken = sharedLine!.accessToken;
+              outPhoneId = sharedLine!.phoneNumberId;
+            }
+            if (!msg.audio?.id) continue;
+
+            const media = await downloadWhatsAppMedia(msg.audio.id, outToken);
             if (!media) {
               await sendWhatsAppText({
                 to: from,
                 body: "Sorry, I couldn't download that voice note. Please send it again, or type your order.",
-                phoneNumberId: waPhoneId,
-                accessToken: secrets.accessToken,
+                phoneNumberId: outPhoneId,
+                accessToken: outToken,
               });
               continue;
             }
@@ -205,7 +307,7 @@ async function processPayload(
             const file = new File([new Uint8Array(media.buffer)], `whatsapp-voice.${ext}`, {
               type: media.mimeType,
             });
-            const stt = await transcribeVoiceNoteBlock({ store, audio: file });
+            const stt = await transcribeVoiceNoteBlock({ store: targetStore!, audio: file });
             messageText = (stt.transcript || "").trim();
             detectedLang = stt.language_code || null;
             kind = "voice";
@@ -213,20 +315,38 @@ async function processPayload(
           } else if (msgType === "reaction" || msgType === "system" || msgType === "request_welcome") {
             continue;
           } else {
+            if (sharedMode) {
+              targetStore = await getSharedWhatsAppRoute(from);
+              if (!targetStore) {
+                await sendWhatsAppText({
+                  to: from,
+                  body: SHARED_HELP,
+                  phoneNumberId: outPhoneId,
+                  accessToken: outToken,
+                });
+                continue;
+              }
+              outToken = sharedLine!.accessToken;
+              outPhoneId = sharedLine!.phoneNumberId;
+            }
             await sendWhatsAppText({
               to: from,
               body: "I can only read voice notes and text right now. Please send your order as a voice note or type it here.",
-              phoneNumberId: waPhoneId,
-              accessToken: secrets.accessToken,
+              phoneNumberId: outPhoneId,
+              accessToken: outToken,
             });
             continue;
           }
+
+          if (!targetStore) continue;
+          if (!outPhoneId) outPhoneId = targetStore.whatsappPhoneNumberId || phoneNumberId;
+          if (!outToken && !sharedMode) outToken = fixedSecrets.accessToken;
 
           messageText = messageText.slice(0, 1500);
           if (!messageText) continue;
 
           const result = await runConversationTurnBlock({
-            store,
+            store: targetStore,
             channel: "whatsapp",
             localKey: from,
             message: messageText,
@@ -238,20 +358,23 @@ async function processPayload(
           });
 
           const suggestions = result.turn.suggestions ?? [];
+          const replyBody = sharedMode
+            ? sharedReplyBody(targetStore.name, result.turn.reply)
+            : result.turn.reply;
           const textSent =
             suggestions.length > 0
               ? await sendWhatsAppList({
                   to: from,
-                  body: result.turn.reply,
+                  body: replyBody,
                   items: suggestions.map((s) => ({ title: s })),
-                  phoneNumberId: waPhoneId,
-                  accessToken: secrets.accessToken,
+                  phoneNumberId: outPhoneId,
+                  accessToken: outToken,
                 })
               : await sendWhatsAppText({
                   to: from,
-                  body: result.turn.reply,
-                  phoneNumberId: waPhoneId,
-                  accessToken: secrets.accessToken,
+                  body: replyBody,
+                  phoneNumberId: outPhoneId,
+                  accessToken: outToken,
                 });
 
           if (wasVoice && textSent.ok) {
@@ -263,8 +386,8 @@ async function processPayload(
               await sendWhatsAppAudio({
                 to: from,
                 audioDataUrl: audio.audio,
-                phoneNumberId: waPhoneId,
-                accessToken: secrets.accessToken,
+                phoneNumberId: outPhoneId,
+                accessToken: outToken,
               });
             } catch (err) {
               console.warn("[whatsapp] voice reply failed, text already sent", err);
@@ -272,7 +395,7 @@ async function processPayload(
           }
 
           if (result.order) {
-            await sendOrderAlert(store, phoneNumberId, secrets, result.order, from);
+            await sendOrderAlert(targetStore, outPhoneId, outToken, result.order, from);
           }
         } catch (err) {
           console.error("[whatsapp] message processing failed", err);
@@ -301,6 +424,7 @@ export async function POST(request: Request) {
       const value = change.value;
       const phoneNumberId = value?.metadata?.phone_number_id;
       if (!phoneNumberId || !(value?.messages?.length)) continue;
+      if (isSharedWhatsAppPhoneNumberId(phoneNumberId)) continue;
       if (!storeCache.has(phoneNumberId)) {
         storeCache.set(phoneNumberId, await getAuthStoreByPhoneNumberIdSafe(phoneNumberId));
       }

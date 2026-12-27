@@ -708,7 +708,7 @@ export async function runOrderTurn(input: OrderTurnInput): Promise<TurnResult> {
       history: (input.history ?? []).slice(-6),
       ...(extra ?? {}),
     });
-  const extract = async (extra?: Record<string, unknown>) =>
+  const extractOnce = async (extra?: Record<string, unknown>) =>
     chatJson<Extraction>({
       system: EXTRACTION_SYSTEM,
       user: buildExtractionUser(extra),
@@ -717,6 +717,19 @@ export async function runOrderTurn(input: OrderTurnInput): Promise<TurnResult> {
       maxTokens: 900,
       temperature: 0.1,
     });
+
+  const extract = async (extra?: Record<string, unknown>) => {
+    try {
+      return await extractOnce(extra);
+    } catch (err) {
+      console.warn(
+        "[order-brain] extraction failed, retrying once",
+        err instanceof Error ? err.message : err
+      );
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      return extractOnce(extra);
+    }
+  };
 
   let extraction = await extract();
 

@@ -13,6 +13,7 @@ import {
   type StoreSnapshot,
 } from "@/lib/repo";
 import { SarvamError, errorResponse } from "@/lib/sarvam";
+import { sharedWhatsAppConfig } from "@/lib/whatsapp";
 
 export const maxDuration = 30;
 
@@ -34,6 +35,17 @@ function storeStatePayload(snapshot: StoreSnapshot, user: AuthUser) {
     whatsappWebhookVerifyConfigured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN),
     voiceCloneReady: Boolean(store.voiceCloneId),
     voiceCloneLang: store.voiceCloneLang,
+    sharedWhatsApp: (() => {
+      const shared = sharedWhatsAppConfig();
+      return {
+        configured: Boolean(shared.phoneNumberId && shared.number && shared.accessToken),
+        number: shared.number,
+        numberConfigured: Boolean(shared.number),
+        accessTokenConfigured: Boolean(shared.accessToken),
+        appSecretConfigured: Boolean(shared.appSecret),
+        shopCode: store.slug,
+      };
+    })(),
   };
 }
 

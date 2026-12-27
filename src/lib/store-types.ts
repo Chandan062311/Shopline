@@ -37,6 +37,14 @@ export interface StoreSnapshotPayload {
   whatsappWebhookVerifyConfigured?: boolean;
   voiceCloneReady?: boolean;
   voiceCloneLang?: string | null;
+  sharedWhatsApp?: {
+    configured: boolean;
+    number: string | null;
+    numberConfigured: boolean;
+    accessTokenConfigured: boolean;
+    appSecretConfigured: boolean;
+    shopCode: string;
+  };
 }
 
 export interface StockMovement {
