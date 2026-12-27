@@ -47,6 +47,8 @@ A kirana counter already runs on **voice** — WhatsApp voice notes, phone calls
 - **For shopkeepers:** every order lands on a mobile-first console, along with a voice assistant that answers “aaj kitne order aaye?”, writes khata entries, sends voice payment reminders, turns a rate-list photo into a catalog, scans QR stock labels and drafts a supplier order in the supplier's language.
 - **Built with Sarvam AI end to end:** speech in, native-language understanding, decisions, speech out, document reading, semantic search, vision and translation.
 
+**The New Year resolution:** stop running the shop from memory and paper — let one WhatsApp line take the order, remember the customer and handle the morning admin.
+
 Built for the **Sarvam AI Year-End Hackathon** — Open Initiative track.
 
 ---
@@ -55,7 +57,7 @@ Built for the **Sarvam AI Year-End Hackathon** — Open Initiative track.
 
 | Link | What it is | First thing to try |
 |---|---|---|
-| [**Start your shop**](https://shopline-khaki.vercel.app/login?mode=signup) | Create a real shop account | Sign up with your store name — get your own console and customer link |
+| [**Start your shop**](https://shopline-khaki.vercel.app/login?mode=signup) | Create a real shop account | Sign up with your store name — get your console, assigned Shopline WhatsApp line and customer link |
 | [**Live demo**](https://shopline-khaki.vercel.app/demo) | Seeded shop (`Sharma Kirana Store`) with sample orders and khata | Open directly, then click **🎙 आटा + दूध** in the customer line |
 | [**Shop console**](https://shopline-khaki.vercel.app/store) | Shopkeeper dashboard + customer test window | Sign in, or open the demo, then try the order flow |
 | [**Customer line**](https://shopline-khaki.vercel.app/chat) | Standalone phone view of the demo shop's customer chat | Send the sample voice notes or type an order |
@@ -85,7 +87,7 @@ Built for the **Sarvam AI Year-End Hackathon** — Open Initiative track.
 |---|---|---|
 | **Settings → Your Shopline WhatsApp line** | Copy or open your prefilled wa.me link and shop code | The shared Shopline number assigned to every shop, with automatic routing to your shop |
 | **Settings → Test WhatsApp ordering** | Send “2 kg atta aur 1 doodh bhej do” or any order text | The same WhatsApp ordering brain customers get — options, clarifications, confirmation and a real order |
-| **Settings → Channels → Test customer window** | Open the labelled test window on your phone | The shopkeeper's own-device test of voice ordering; customers are served on WhatsApp and phone calls |
+| **Settings → Customer test window** | Open the labelled test window on your phone | The shopkeeper's own-device test of voice ordering; customers are served on WhatsApp and phone calls |
 | **Stock → QR label / QR scan** | Print a product QR label, then scan it with the phone camera or enter the code | Stock in/out, exact counts and a running stock activity log with source and reason |
 | **Stock → Scan product photo** | Upload a pack or price-tag photo | Gemma 4 vision reads it into a reviewable catalog row |
 | **Agents → Daily shop brief / Ask your agent** | Run a brief or ask a free-form question about live orders, stock, expiry and credit | Agents read real store data, show each step, and return approval-gated actions |
@@ -208,8 +210,8 @@ npm run build       # production build
 ## Demo & product notes
 
 - **Stack:** Next.js 16, React 19, TypeScript, Tailwind CSS 4, Postgres (Neon), deployed on Vercel.
-- **Demo store:** a fictional shop (`Sharma Kirana Store`) is seeded with a realistic kirana catalog, sample orders and khata. **Settings → Reset demo data** restores the seed and clears saved channel credentials.
-- **Real shops:** new accounts start clean with an empty catalog and a 3-step setup checklist (add products, connect channels, try the test window). Store data — products, orders, khata, stock activity and conversations — persists in Postgres and syncs across devices.
+- **Demo store:** a fictional shop (`Sharma Kirana Store`) is seeded with a realistic kirana catalog, sample orders and khata. **Settings → Reset demo data** restores the seed and clears saved demo channel credentials and routes.
+- **Real shops:** new accounts start clean with an empty catalog and a 3-step setup checklist (add products, share your WhatsApp line, try the test window). Store data — products, orders, khata, customer book, stock activity and conversations — persists in Postgres and syncs across devices.
 - **Channels:** customers order on the **Shopline WhatsApp line** assigned automatically to every shop, or the **phone line** (Voice Agents); the shareable customer link and console **Test customer window** are for web fallback/testing. The WhatsApp profile is branded by the platform (Shopline logo, about, description, website); replies include the shop name. Real phone calls use your own Samvaad Voice Agents number/telephony setup.
 - **Voice reminders:** voice cloning is opt-in and available only on real shop accounts. The browser converts the clip to WAV, the clip is sent to Sarvam Content Studio, and “Remove my voice” deletes the saved voice. Demo never stores a personal voice.
 - **Languages:** 10 Indian languages plus English in the app; speech transcription and document reading cover additional languages supported by Sarvam models.
